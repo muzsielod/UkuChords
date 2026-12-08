@@ -13,18 +13,27 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
         fun onLevel(level: Float)
         fun onVerdict(v: Verdict)
         fun onListenError(message: String)
+        fun onPatternFeedback(feedback: PatternFeedback) {}
     }
 
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var running = false
     @Volatile private var cancelled = false
     @Volatile private var tracker: StrumTracker? = null
+    @Volatile private var patternTracker: PatternAudioTracker? = null
     @Volatile private var currentFrets = IntArray(4)
+    @Volatile private var currentPattern: PracticePattern? = null
     private var thread: Thread? = null
 
     fun setChord(frets: IntArray) {
         currentFrets = frets.clone()
         tracker?.setChord(frets)
+    }
+
+    /** Enable or change the pattern recognizer while the microphone is running. */
+    fun setPattern(pattern: PracticePattern?) {
+        currentPattern = pattern
+        patternTracker?.setPattern(pattern)
     }
 
     fun start() {
@@ -79,6 +88,9 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
                 t.setChord(currentFrets)
                 tracker = t
                 t.setChord(currentFrets)
+                val patternAudio = PatternAudioTracker(tuning, sr)
+                patternAudio.setPattern(currentPattern)
+                patternTracker = patternAudio
                 r0.startRecording()
                 val buf = ShortArray(1024)
                 while (running) {
@@ -88,8 +100,17 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
                         break
                     }
                     if (n == 0) continue
-                    val v = t.feed(buf, n)
-                    val lvl = t.level
+                    val selectedPattern = currentPattern
+                    var v: Verdict? = null
+                    val lvl: Float
+                    if (selectedPattern != null) {
+                        val feedback = patternAudio.feed(buf, n)
+                        for (item in feedback) post { cb.onPatternFeedback(item) }
+                        lvl = patternAudio.level
+                    } else {
+                        v = t.feed(buf, n)
+                        lvl = t.level
+                    }
                     post { cb.onLevel(lvl) }
                     if (v != null) post { cb.onVerdict(v) }
                 }
@@ -110,6 +131,8 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
                 // ignore
             }
             running = false
+            tracker = null
+            patternTracker = null
         }
         val msg = error
         if (msg != null) post { cb.onListenError(msg) }

@@ -36,6 +36,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private val REQ_MIC = 17
     private val MODE_CHORDS = 0
     private val MODE_PROGS = 1
+    private val MODE_PICKING = 2
+    private val MODE_STRUMMING = 3
 
     private lateinit var prefs: SharedPreferences
     private var tuning: IntArray = Tunings.PRESETS[0].midi.clone()
@@ -62,11 +64,21 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private val progDone = HashSet<String>()
     private var progLearnedOnly = false
 
+    // Pattern exercise state
+    private var pickingPos = 0
+    private var strummingPos = 0
+    private var patternProgress = 0
+    private var patternFailed = false
+    private val pickingDone = HashSet<String>()
+    private val strummingDone = HashSet<String>()
+
     // shared views
     private lateinit var root: LinearLayout
     private lateinit var tabsRow: LinearLayout
     private lateinit var tabChords: Button
     private lateinit var tabProgs: Button
+    private lateinit var tabPicking: Button
+    private lateinit var tabStrumming: Button
     private lateinit var topBar: LinearLayout
     private lateinit var progressView: TextView
     private lateinit var listBtn: Button
@@ -99,6 +111,14 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private lateinit var skipBtn: Button
     private lateinit var progNextBtn: Button
 
+    // Pattern tabs
+    private lateinit var patternView: PatternGridView
+    private lateinit var patternCard: FrameLayout
+    private lateinit var patternHeader: LinearLayout
+    private lateinit var patternLevelView: TextView
+    private lateinit var patternTitleView: TextView
+    private lateinit var patternSubView: TextView
+
     // ------------------------------------------------------------------ lifecycle
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,7 +126,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         // The player has both hands on the ukulele: never let the screen dim or lock while the app is open.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("ukulele", MODE_PRIVATE)
-        mode = if (prefs.getInt("mode", 0) == 1) MODE_PROGS else MODE_CHORDS
+        mode = prefs.getInt("mode", MODE_CHORDS).coerceIn(MODE_CHORDS, MODE_STRUMMING)
         progLearnedOnly = prefs.getBoolean("prog_learned_only", false)
         showUnlearnedOnly = prefs.getBoolean("show_unlearned_only", false)
         buildViews()
@@ -118,6 +138,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             tuning = saved
             loadLearned()
             loadProgDone()
+            loadPatternDone()
+            if (isPatternMode()) setPatternPosition(firstUnfinishedPattern())
             rebuildAll()
             ready = true
         } else {
@@ -142,6 +164,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         applyLayout()
         board.invalidate()
         progView.invalidate()
+        patternView.invalidate()
     }
 
     // ------------------------------------------------------------------ views
@@ -199,12 +222,20 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         tabProgs = Button(this)
         tabProgs.text = "Progressions"
         tabProgs.setOnClickListener { switchMode(MODE_PROGS) }
+        tabPicking = Button(this)
+        tabPicking.text = "Picking"
+        tabPicking.setOnClickListener { switchMode(MODE_PICKING) }
+        tabStrumming = Button(this)
+        tabStrumming.text = "Strumming"
+        tabStrumming.setOnClickListener { switchMode(MODE_STRUMMING) }
         tabsRow = LinearLayout(this)
         tabsRow.orientation = LinearLayout.HORIZONTAL
-        tabsRow.addView(tabChords, LinearLayout.LayoutParams(0, WRAP, 1f))
-        val tp = LinearLayout.LayoutParams(0, WRAP, 1f)
-        tp.leftMargin = dp(8)
-        tabsRow.addView(tabProgs, tp)
+        val tabButtons = listOf(tabChords, tabProgs, tabPicking, tabStrumming)
+        for ((i, tab) in tabButtons.withIndex()) {
+            val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
+            if (i > 0) lp.leftMargin = dp(3)
+            tabsRow.addView(tab, lp)
+        }
 
         // top bar
         progressView = TextView(this)
@@ -214,7 +245,13 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         listBtn = Button(this)
         listBtn.text = "List"
         styleButton(listBtn, Pal.PANEL2, 14f, 38)
-        listBtn.setOnClickListener { if (mode == MODE_PROGS) showProgList() else showChordList() }
+        listBtn.setOnClickListener {
+            when (mode) {
+                MODE_PROGS -> showProgList()
+                MODE_PICKING, MODE_STRUMMING -> showPatternList()
+                else -> showChordList()
+            }
+        }
         menuBtn = Button(this)
         menuBtn.text = "Settings"
         styleButton(menuBtn, Pal.PANEL2, 14f, 38)
@@ -326,6 +363,36 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         styleButton(progNextBtn, Pal.ACCENT, 16f, 56)
         progNextBtn.setOnClickListener { progNext() }
         progButtons = threeButtons(restartBtn, skipBtn, progNextBtn)
+
+        patternView = PatternGridView(this)
+        patternCard = FrameLayout(this)
+        patternCard.background = rounded(Pal.PANEL, 22)
+        patternCard.setPadding(dp(10), dp(10), dp(10), dp(10))
+        patternCard.addView(patternView, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        patternLevelView = smallText(13f, Pal.ACCENT, true)
+        patternTitleView = smallText(30f, Pal.TEXT, true)
+        patternTitleView.maxLines = 1
+        patternTitleView.ellipsize = android.text.TextUtils.TruncateAt.END
+        patternSubView = smallText(14f, Pal.MUTED, false)
+        patternSubView.maxLines = 2
+        patternSubView.ellipsize = android.text.TextUtils.TruncateAt.END
+        patternHeader = LinearLayout(this)
+        patternHeader.orientation = LinearLayout.VERTICAL
+        patternHeader.gravity = Gravity.CENTER_HORIZONTAL
+        patternHeader.addView(patternLevelView, LinearLayout.LayoutParams(MATCH, WRAP))
+        patternHeader.addView(patternTitleView, LinearLayout.LayoutParams(MATCH, WRAP))
+        patternHeader.addView(patternSubView, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        restartBtn.setOnClickListener {
+            if (isPatternMode()) resetPatternAttempt() else progRestart()
+        }
+        skipBtn.setOnClickListener {
+            if (isPatternMode()) resetPatternAttempt() else progSkip()
+        }
+        progNextBtn.setOnClickListener {
+            if (isPatternMode()) nextPattern() else progNext()
+        }
     }
 
     private fun detach(v: View) {
@@ -333,9 +400,14 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     }
 
     private fun styleTabs() {
-        styleButton(tabChords, if (mode == MODE_CHORDS) Pal.ACCENT else Pal.PANEL2, 15f, 40)
-        styleButton(tabProgs, if (mode == MODE_PROGS) Pal.ACCENT else Pal.PANEL2, 15f, 40)
+        styleButton(tabChords, if (mode == MODE_CHORDS) Pal.ACCENT else Pal.PANEL2, 11.5f, 40)
+        styleButton(tabProgs, if (mode == MODE_PROGS) Pal.ACCENT else Pal.PANEL2, 11.5f, 40)
+        styleButton(tabPicking, if (mode == MODE_PICKING) Pal.ACCENT else Pal.PANEL2, 11.5f, 40)
+        styleButton(tabStrumming, if (mode == MODE_STRUMMING) Pal.ACCENT else Pal.PANEL2, 11.5f, 40)
     }
+
+    private fun isPatternMode(): Boolean =
+        mode == MODE_PICKING || mode == MODE_STRUMMING
 
     /**
      * Portrait: tabs, header, big card, feedback and buttons stacked.
@@ -344,14 +416,27 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private fun applyLayout() {
         val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val pm = mode == MODE_PROGS
-        val hdr = if (pm) progHeader else header
-        val card = if (pm) progCard else boardCard
-        val btns = if (pm) progButtons else buttons
-        detach(tabsRow); detach(topBar); detach(header); detach(progHeader); detach(boardCard); detach(progCard)
+        val patternMode = isPatternMode()
+        val hdr = when {
+            pm -> progHeader
+            patternMode -> patternHeader
+            else -> header
+        }
+        val card = when {
+            pm -> progCard
+            patternMode -> patternCard
+            else -> boardCard
+        }
+        val btns = if (pm || patternMode) progButtons else buttons
+        detach(tabsRow); detach(topBar); detach(header); detach(progHeader); detach(patternHeader)
+        detach(boardCard); detach(progCard); detach(patternCard)
         detach(learnedBar); detach(hintView); detach(meter); detach(buttons); detach(progButtons)
         root.removeAllViews()
         titleView.textSize = if (land) 38f else 44f
         progTitleView.textSize = if (land) 24f else 28f
+        patternTitleView.textSize = if (land) 24f else 30f
+        skipBtn.text = if (patternMode) "Try again" else "Skip chord"
+        progNextBtn.text = if (patternMode) "Next pattern" else "Next  →"
         if (!land) {
             root.orientation = LinearLayout.VERTICAL
             root.addView(tabsRow, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -359,7 +444,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             tb.topMargin = dp(8)
             root.addView(topBar, tb)
             root.addView(hdr, LinearLayout.LayoutParams(MATCH, WRAP))
-            if (!pm) {
+            if (mode == MODE_CHORDS) {
                 val learnedLp = LinearLayout.LayoutParams(MATCH, WRAP)
                 learnedLp.topMargin = dp(2)
                 root.addView(learnedBar, learnedLp)
@@ -386,7 +471,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             val hp = LinearLayout.LayoutParams(MATCH, WRAP)
             hp.topMargin = dp(4)
             side.addView(hdr, hp)
-            if (!pm) {
+            if (mode == MODE_CHORDS) {
                 val learnedLp = LinearLayout.LayoutParams(MATCH, WRAP)
                 learnedLp.topMargin = dp(2)
                 side.addView(learnedBar, learnedLp)
@@ -416,10 +501,146 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private fun switchMode(m: Int) {
         if (m == mode) return
         mode = m
-        prefs.edit().putInt("mode", if (m == MODE_PROGS) 1 else 0).apply()
+        prefs.edit().putInt("mode", m).apply()
         if (mode == MODE_PROGS && progs.isNotEmpty() && progLearnedOnly && !progVisible(curProg())) progPos = firstProg()
+        if (isPatternMode()) {
+            setPatternPosition(firstUnfinishedPattern())
+            patternProgress = 0
+            patternFailed = false
+        }
         applyLayout()
-        if (mode == MODE_PROGS) showProgression(false) else showCurrent()
+        when (mode) {
+            MODE_PROGS -> showProgression(false)
+            MODE_PICKING, MODE_STRUMMING -> showPattern(true)
+            else -> showCurrent()
+        }
+    }
+
+    // ------------------------------------------------------------------ pattern state
+
+    private fun activePatterns(): List<PracticePattern> =
+        PatternLibrary.forKind(if (mode == MODE_PICKING) PracticeKind.PICKING else PracticeKind.STRUMMING)
+
+    private fun patternPosition(): Int =
+        if (mode == MODE_PICKING) pickingPos else strummingPos
+
+    private fun setPatternPosition(value: Int) {
+        if (mode == MODE_PICKING) pickingPos = value else strummingPos = value
+    }
+
+    private fun currentPattern(): PracticePattern? {
+        val list = activePatterns()
+        if (list.isEmpty()) return null
+        return list[patternPosition().coerceIn(0, list.lastIndex)]
+    }
+
+    private fun patternDoneSet(): HashSet<String> =
+        if (mode == MODE_PICKING) pickingDone else strummingDone
+
+    private fun patternStoreKey(pattern: PracticePattern): String =
+        Tunings.key(tuning) + "/" + pattern.id
+
+    private fun isPatternDone(pattern: PracticePattern): Boolean =
+        patternDoneSet().contains(patternStoreKey(pattern))
+
+    private fun loadPatternDone() {
+        pickingDone.clear()
+        strummingDone.clear()
+        prefs.getStringSet("picking_done", null)?.let { pickingDone.addAll(it) }
+        prefs.getStringSet("strumming_done", null)?.let { strummingDone.addAll(it) }
+    }
+
+    private fun savePatternDone() {
+        prefs.edit()
+            .putStringSet("picking_done", HashSet(pickingDone))
+            .putStringSet("strumming_done", HashSet(strummingDone))
+            .apply()
+    }
+
+    private fun firstUnfinishedPattern(): Int {
+        val list = activePatterns()
+        for (i in list.indices) if (!isPatternDone(list[i])) return i
+        return 0
+    }
+
+    private fun setPatternHintIdle() {
+        if (ready && !hasMic()) {
+            setHint("Microphone is off — tap here to allow it, so I can hear your ukulele.", Pal.MUTED)
+        } else if (mode == MODE_PICKING) {
+            setHint("Pluck the open strings one at a time, following the numbers. Keep one note per beat.", Pal.MUTED)
+        } else {
+            setHint("Follow the D/U pattern at the displayed tempo. I can check stroke timing and count, not physical down/up direction.", Pal.MUTED)
+        }
+    }
+
+    private fun showPattern(reset: Boolean) {
+        val p = currentPattern() ?: return
+        if (reset) {
+            patternProgress = 0
+            patternFailed = false
+        }
+        patternLevelView.text = "LEVEL ${p.level}  ·  " + when (p.level) {
+            1 -> "BEGINNER"
+            2 -> "EASY"
+            3 -> "INTERMEDIATE"
+            4 -> "ADVANCED"
+            else -> "EXPERT"
+        }
+        patternTitleView.text = p.title
+        patternSubView.text = if (p.kind == PracticeKind.PICKING) {
+            "${p.bpm} BPM · Open strings · ${p.description}"
+        } else {
+            "${p.bpm} BPM · D = down, U = up · ${p.description}"
+        }
+        patternView.setPattern(p, patternProgress, patternFailed, stringNames())
+        refreshTopText()
+        meter.clear()
+        listener?.setPattern(p)
+        setPatternHintIdle()
+    }
+
+    private fun resetPatternAttempt() {
+        patternProgress = 0
+        patternFailed = false
+        currentPattern()?.let {
+            patternView.setPattern(it, 0, false, stringNames())
+            listener?.setPattern(it)
+        }
+        setPatternHintIdle()
+    }
+
+    private fun nextPattern() {
+        val list = activePatterns()
+        if (list.isEmpty()) return
+        var p = patternPosition()
+        for (step in 1..list.size) {
+            p = (p + 1) % list.size
+            if (!isPatternDone(list[p])) {
+                setPatternPosition(p)
+                showPattern(true)
+                return
+            }
+        }
+        setPatternPosition(0)
+        showPattern(true)
+        Toast.makeText(this, "You have completed every pattern in this tab. The first exercise is ready to practise again.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun showPatternList() {
+        val list = activePatterns()
+        if (list.isEmpty()) return
+        val labels = Array(list.size) { i ->
+            val p = list[i]
+            (if (isPatternDone(p)) "✓  " else "    ") + p.title + "    L" + p.level + " · " + p.bpm + " BPM"
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (mode == MODE_PICKING) "Fingerpicking · easiest first" else "Strumming · easiest first")
+            .setItems(labels) { _, which ->
+                setPatternPosition(which)
+                showPattern(true)
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     // ------------------------------------------------------------------ shared state
@@ -458,17 +679,27 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         progPos = firstProg()
         showCurrent()
         showProgression(true)
+        if (isPatternMode()) showPattern(true)
     }
 
     private fun refreshTopText() {
-        var n = 0
-        if (mode == MODE_PROGS) {
-            val tk = Tunings.key(tuning)
-            for (p in progs) if (progDone.contains(p.id(tk))) n++
-            progressView.text = "Completed $n / ${progs.size}"
-        } else {
-            for (c in cards) if (isLearned(c)) n++
-            progressView.text = "Learned $n / ${cards.size}"
+        when (mode) {
+            MODE_PROGS -> {
+                var n = 0
+                val tk = Tunings.key(tuning)
+                for (p in progs) if (progDone.contains(p.id(tk))) n++
+                progressView.text = "Completed $n / ${progs.size}"
+            }
+            MODE_PICKING, MODE_STRUMMING -> {
+                val list = activePatterns()
+                val done = list.count { isPatternDone(it) }
+                progressView.text = "Completed $done / ${list.size}"
+            }
+            else -> {
+                var n = 0
+                for (c in cards) if (isLearned(c)) n++
+                progressView.text = "Learned $n / ${cards.size}"
+            }
         }
     }
 
@@ -479,7 +710,13 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     }
 
     private fun syncListener() {
-        if (cards.isNotEmpty()) listener?.setChord(expectedFrets())
+        val l = listener ?: return
+        if (isPatternMode()) {
+            l.setPattern(currentPattern())
+        } else {
+            l.setPattern(null)
+            if (cards.isNotEmpty()) l.setChord(expectedFrets())
+        }
     }
 
     // ------------------------------------------------------------------ Chords tab
@@ -784,10 +1021,27 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     }
 
     override fun onVerdict(v: Verdict) {
-        if (cards.isEmpty()) return
+        if (isPatternMode() || cards.isEmpty()) return
         // a verdict can arrive just after the chord on screen changed: ignore it if it was for another chord
         if (!v.frets.contentEquals(expectedFrets())) return
         if (mode == MODE_PROGS) progVerdict(v) else chordVerdict(v)
+    }
+
+    override fun onPatternFeedback(feedback: PatternFeedback) {
+        if (!isPatternMode()) return
+        val p = currentPattern() ?: return
+        if (feedback.patternId != p.id) return
+        patternProgress = feedback.progress
+        patternFailed = !feedback.correct
+        if (feedback.complete && feedback.correct) {
+            patternDoneSet().add(patternStoreKey(p))
+            savePatternDone()
+            patternProgress = feedback.total
+            patternFailed = false
+            refreshTopText()
+        }
+        patternView.setPattern(p, patternProgress, patternFailed, stringNames())
+        setHint(feedback.message, if (feedback.correct) Pal.GREEN else Pal.RED)
     }
 
     override fun onListenError(message: String) {
@@ -809,7 +1063,11 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         if (hasMic()) {
             startListening()
         } else {
-            if (mode == MODE_PROGS) setProgHint(null) else setHintIdle()
+            when (mode) {
+                MODE_PROGS -> setProgHint(null)
+                MODE_PICKING, MODE_STRUMMING -> setPatternHintIdle()
+                else -> setHintIdle()
+            }
             if (!micAsked) askMic()
         }
     }
@@ -817,10 +1075,18 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private fun startListening() {
         if (listener != null) return
         val l = StrumListener(tuning, this)
-        l.setChord(expectedFrets())
+        if (isPatternMode()) {
+            l.setPattern(currentPattern())
+        } else {
+            l.setChord(expectedFrets())
+        }
         listener = l
         l.start()
-        if (mode == MODE_PROGS) setProgHint(null) else setHintIdle()
+        when (mode) {
+            MODE_PROGS -> setProgHint(null)
+            MODE_PICKING, MODE_STRUMMING -> setPatternHintIdle()
+            else -> setHintIdle()
+        }
     }
 
     private fun stopListening() {
@@ -854,24 +1120,27 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
     private fun showMenu() {
         val pm = mode == MODE_PROGS
+        val patternMode = isPatternMode()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(4), dp(20), dp(8))
         }
 
-        val unlearnedCheck = CheckBox(this).apply {
-            text = "Show only unlearned chords"
-            textSize = 15f
-            setTextColor(Pal.TEXT)
-            buttonTintList = ColorStateList.valueOf(Pal.ACCENT)
-            isChecked = showUnlearnedOnly
+        if (mode == MODE_CHORDS) {
+            val unlearnedCheck = CheckBox(this).apply {
+                text = "Show only unlearned chords"
+                textSize = 15f
+                setTextColor(Pal.TEXT)
+                buttonTintList = ColorStateList.valueOf(Pal.ACCENT)
+                isChecked = showUnlearnedOnly
+            }
+            unlearnedCheck.setOnCheckedChangeListener { _, checked ->
+                showUnlearnedOnly = checked
+                prefs.edit().putBoolean("show_unlearned_only", checked).apply()
+                updateChordNavigationButtons()
+            }
+            content.addView(unlearnedCheck, LinearLayout.LayoutParams(MATCH, WRAP))
         }
-        unlearnedCheck.setOnCheckedChangeListener { _, checked ->
-            showUnlearnedOnly = checked
-            prefs.edit().putBoolean("show_unlearned_only", checked).apply()
-            updateChordNavigationButtons()
-        }
-        content.addView(unlearnedCheck, LinearLayout.LayoutParams(MATCH, WRAP))
 
         val scroll = ScrollView(this).apply {
             isFillViewport = false
@@ -898,10 +1167,18 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         }
 
         addAction("Change tuning\u2026") { showTuningDialog(false) }
-        addAction("Reshuffle order") { reshuffle() }
-        addAction(if (pm) "Reset completed progressions" else "Reset learned chords") { confirmReset() }
-        addAction("Progressions use only learned chords: " + (if (progLearnedOnly) "ON" else "OFF")) {
-            toggleLearnedOnly()
+        if (!patternMode) addAction("Reshuffle order") { reshuffle() }
+        if (patternMode) {
+            addAction(if (mode == MODE_PICKING) "Reset fingerpicking progress" else "Reset strumming progress") {
+                confirmResetPatternProgress()
+            }
+        } else {
+            addAction(if (pm) "Reset completed progressions" else "Reset learned chords") { confirmReset() }
+            if (pm) {
+                addAction("Progressions use only learned chords: " + (if (progLearnedOnly) "ON" else "OFF")) {
+                    toggleLearnedOnly()
+                }
+            }
         }
         addAction("Tips for best listening") { showTips() }
         dialog.show()
@@ -938,6 +1215,24 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         progPos = firstProg()
         showProgression(true)
         Toast.makeText(this, if (progLearnedOnly) "Progressions now use only chords you marked as learned." else "Progressions now use all chords.", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun confirmResetPatternProgress() {
+        val picking = mode == MODE_PICKING
+        val title = if (picking) "Reset fingerpicking progress?" else "Reset strumming progress?"
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage("Completed patterns in this tab will be marked as not completed for the current tuning.")
+            .setPositiveButton("Reset") { _, _ ->
+                val prefix = Tunings.key(tuning) + "/"
+                val done = if (picking) pickingDone else strummingDone
+                done.removeAll { it.startsWith(prefix) }
+                savePatternDone()
+                setPatternPosition(0)
+                showPattern(true)
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun confirmReset() {
@@ -977,6 +1272,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                     "\u2022 Chords tab: green = that string sounds right, red = wrong fret or not ringing.\n" +
                     "\u2022 Progressions tab: play the highlighted chord. Its tile turns green when it sounds right and the " +
                     "next one is highlighted; red means try again. Tap a tile to jump to that chord, or use Skip chord.\n" +
+                    "\u2022 Picking tab: practise the open strings one at a time in the displayed order and tempo.\n" +
+                    "\u2022 Strumming tab: D means down and U means up. The microphone checks stroke count and timing, " +
+                    "but cannot reliably identify physical stroke direction.\n" +
                     "\u2022 When two strings sound the same note (or an octave apart) the app can't tell which one made it, " +
                     "so it may accept a muted string there.\n" +
                     "\u2022 The screen stays on while the app is open."
@@ -1096,6 +1394,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         prefs.edit().putString("tuning", Tunings.key(tuning)).apply()
         loadLearned()
         loadProgDone()
+        loadPatternDone()
         rebuildAll()
         ready = true
         ensureListening()
