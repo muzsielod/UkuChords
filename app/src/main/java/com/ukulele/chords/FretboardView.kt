@@ -42,6 +42,10 @@ class ChordPainter {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
     }
+    private val fretNumberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT
+    }
     private val rect = RectF()
 
     private fun isBad(st: Int) = st == ST_WRONG || st == ST_MISSING
@@ -51,6 +55,16 @@ class ChordPainter {
         textPaint.color = color
         val fm = textPaint.fontMetrics
         c.drawText(text, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
+    }
+
+    private fun drawFretNumber(
+        canvas: Canvas, text: String, cx: Float, cy: Float, size: Float, color: Int, highlighted: Boolean
+    ) {
+        fretNumberPaint.textSize = size
+        fretNumberPaint.color = color
+        fretNumberPaint.typeface = if (highlighted) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        val fm = fretNumberPaint.fontMetrics
+        canvas.drawText(text, cx, cy - (fm.ascent + fm.descent) / 2f, fretNumberPaint)
     }
 
     fun draw(
@@ -209,12 +223,27 @@ class ChordPainter {
                 drawCentered(canvas, names[s], px(sf, lt), py(sf, lt), 0.40f * g, Pal.MUTED)
             }
         }
-        // position marker for chords higher up the neck
-        if (baseFret > 1) {
-            val label = baseFret.toString() + "fr"
-            if (mini) drawCentered(canvas, label, x0 - pad - 0.5f * g, y0 + 0.5f * g, 0.45f * g, Pal.MUTED)
-            else if (!horizontal) drawCentered(canvas, label, x0 - pad - 0.55f * g, y0 + 0.5f * g, 0.36f * g, Pal.MUTED)
-            else drawCentered(canvas, label, x0 + 0.5f * g, y0 - pad - 0.4f * g, 0.36f * g, Pal.MUTED)
+        // Small fret numbers stay visible in both orientations. Highlight the 7th fret,
+        // but keep it smaller than the old single-position marker so it fits landscape.
+        if (!mini) {
+            for (k in 0 until fc) {
+                val fretNo = baseFret + k
+                val highlighted = fretNo == 7
+                val size = g * if (highlighted) 0.28f else 0.17f
+                val color = if (highlighted) Pal.TEXT else Pal.MUTED
+                val t = k + 0.5f
+                if (horizontal) {
+                    drawFretNumber(
+                        canvas, fretNo.toString(), px(0f, t),
+                        y0 + 3f * g + pad + 0.20f * g, size, color, highlighted
+                    )
+                } else {
+                    drawFretNumber(
+                        canvas, fretNo.toString(), x0 - pad - 0.25f * g,
+                        py(0f, t), size, color, highlighted
+                    )
+                }
+            }
         }
     }
 }
