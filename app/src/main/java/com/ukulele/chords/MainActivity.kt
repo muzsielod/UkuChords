@@ -81,6 +81,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private lateinit var titleView: TextView
     private lateinit var subView: TextView
     private lateinit var levelView: TextView
+    private lateinit var learnedBar: LinearLayout
     private lateinit var buttons: LinearLayout
     private lateinit var learnedBtn: Button
     private lateinit var backBtn: Button
@@ -245,6 +246,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
         titleView = smallText(44f, Pal.TEXT, true)
         titleView.includeFontPadding = false
+        titleView.isSingleLine = true
+        titleView.maxLines = 1
+        titleView.ellipsize = android.text.TextUtils.TruncateAt.END
         subView = smallText(14f, Pal.MUTED, false)
         levelView = smallText(13f, Pal.ACCENT, true)
         header = LinearLayout(this)
@@ -258,10 +262,11 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         learnedBtn.setOnClickListener { toggleLearned() }
         styleButton(learnedBtn, Pal.PANEL2, 12f, 34)
         learnedBtn.setPadding(dp(8), 0, dp(8), 0)
-        val learnedLp = FrameLayout.LayoutParams(WRAP, dp(36), Gravity.TOP or Gravity.START)
-        learnedLp.leftMargin = dp(8)
-        learnedLp.topMargin = dp(8)
-        boardCard.addView(learnedBtn, learnedLp)
+        learnedBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            addView(learnedBtn, LinearLayout.LayoutParams(WRAP, dp(36)))
+        }
 
         backBtn = Button(this)
         backBtn.text = "\u2190  Back"
@@ -335,7 +340,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         val card = if (pm) progCard else boardCard
         val btns = if (pm) progButtons else buttons
         detach(tabsRow); detach(topBar); detach(header); detach(progHeader); detach(boardCard); detach(progCard)
-        detach(hintView); detach(meter); detach(buttons); detach(progButtons)
+        detach(learnedBar); detach(hintView); detach(meter); detach(buttons); detach(progButtons)
         root.removeAllViews()
         titleView.textSize = if (land) 38f else 44f
         progTitleView.textSize = if (land) 24f else 28f
@@ -346,8 +351,13 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             tb.topMargin = dp(8)
             root.addView(topBar, tb)
             root.addView(hdr, LinearLayout.LayoutParams(MATCH, WRAP))
+            if (!pm) {
+                val learnedLp = LinearLayout.LayoutParams(MATCH, WRAP)
+                learnedLp.topMargin = dp(2)
+                root.addView(learnedBar, learnedLp)
+            }
             val bp = LinearLayout.LayoutParams(MATCH, 0, 1f)
-            bp.topMargin = dp(8); bp.bottomMargin = dp(8)
+            bp.topMargin = dp(6); bp.bottomMargin = dp(8)
             root.addView(card, bp)
             root.addView(hintView, LinearLayout.LayoutParams(MATCH, WRAP))
             val mp = LinearLayout.LayoutParams(MATCH, dp(8))
@@ -368,6 +378,11 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             val hp = LinearLayout.LayoutParams(MATCH, WRAP)
             hp.topMargin = dp(4)
             side.addView(hdr, hp)
+            if (!pm) {
+                val learnedLp = LinearLayout.LayoutParams(MATCH, WRAP)
+                learnedLp.topMargin = dp(2)
+                side.addView(learnedBar, learnedLp)
+            }
             side.addView(hintView, LinearLayout.LayoutParams(MATCH, 0, 1f))
             val mp = LinearLayout.LayoutParams(MATCH, dp(8))
             mp.topMargin = dp(6); mp.bottomMargin = dp(10)
@@ -508,7 +523,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
     private fun showCurrent() {
         val c = current()
-        board.setChord(c.frets, c.fingers, c.baseFret, c.fretCount, stringNames())
+        board.setChord(c.frets, c.fingers, stringNames())
         titleView.text = c.title
         var sub = c.longName
         if (c.aliases.isNotEmpty()) sub += "\nalso: " + c.aliases.joinToString(", ")
