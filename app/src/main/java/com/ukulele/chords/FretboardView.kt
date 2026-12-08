@@ -189,13 +189,10 @@ class ChordPainter {
                 val cy = py(sf, t)
                 paint.style = Paint.Style.FILL
                 paint.color = if (st == ST_OK) Pal.GREEN else if (bad) Pal.RED else Pal.DOT
+                // Feedback changes only the dot colour. Keep its radius identical in
+                // neutral, correct and wrong states so strumming cannot change the diagram's
+                // visible geometry.
                 canvas.drawCircle(cx, cy, 0.37f * g, paint)
-                if (st == ST_OK || bad) {
-                    paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = max(2f, 0.07f * g)
-                    paint.color = Pal.alpha(if (bad) Pal.RED else Pal.GREEN, 110)
-                    canvas.drawCircle(cx, cy, 0.46f * g, paint)
-                }
                 if (!mini && fingers[s] > 0) {
                     drawCentered(canvas, fingers[s].toString(), cx, cy, 0.42f * g, if (st == ST_OK || bad) Pal.WHITE else Pal.DOT_TEXT)
                 }
