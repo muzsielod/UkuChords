@@ -28,39 +28,70 @@ import android.widget.TextView
 import android.widget.Toast
 import java.util.Random
 
-class MainActivity : Activity(), StrumListener.Callback {
+class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listener {
 
     private val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
     private val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
     private val REQ_MIC = 17
+    private val MODE_CHORDS = 0
+    private val MODE_PROGS = 1
 
     private lateinit var prefs: SharedPreferences
     private var tuning: IntArray = Tunings.PRESETS[0].midi.clone()
-    private var cards: List<Chord> = emptyList()
-    private var order = IntArray(0)
-    private var pos = 0
-    private val learned = HashSet<String>()
     private var listener: StrumListener? = null
     private var ready = false
     private var micAsked = false
     private val rnd = Random()
+    private var mode = MODE_CHORDS
 
+    // Chords tab
+    private var cards: List<Chord> = emptyList()
+    private var order = IntArray(0)
+    private var pos = 0
+    private val learned = HashSet<String>()
+
+    // Progressions tab
+    private var progs: List<Progression> = emptyList()
+    private var progOrder = IntArray(0)
+    private var progPos = 0
+    private var session: ProgressionSession? = null   // where the player is in the current progression
+    private val progDone = HashSet<String>()
+    private var progLearnedOnly = false
+
+    // shared views
     private lateinit var root: LinearLayout
-    private lateinit var board: FretboardView
-    private lateinit var boardCard: FrameLayout
+    private lateinit var tabsRow: LinearLayout
+    private lateinit var tabChords: Button
+    private lateinit var tabProgs: Button
     private lateinit var topBar: LinearLayout
     private lateinit var progressView: TextView
-    private lateinit var chordsBtn: Button
+    private lateinit var listBtn: Button
     private lateinit var menuBtn: Button
+    private lateinit var hintView: TextView
+    private lateinit var meter: MeterView
+
+    // Chords tab views
+    private lateinit var board: FretboardView
+    private lateinit var boardCard: FrameLayout
     private lateinit var header: LinearLayout
     private lateinit var titleView: TextView
     private lateinit var subView: TextView
     private lateinit var levelView: TextView
-    private lateinit var hintView: TextView
-    private lateinit var meter: MeterView
     private lateinit var buttons: LinearLayout
     private lateinit var learnedBtn: Button
     private lateinit var nextBtn: Button
+
+    // Progressions tab views
+    private lateinit var progView: ProgressionView
+    private lateinit var progCard: FrameLayout
+    private lateinit var progHeader: LinearLayout
+    private lateinit var progLevelView: TextView
+    private lateinit var progTitleView: TextView
+    private lateinit var progSubView: TextView
+    private lateinit var progButtons: LinearLayout
+    private lateinit var restartBtn: Button
+    private lateinit var skipBtn: Button
+    private lateinit var progNextBtn: Button
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -69,6 +100,8 @@ class MainActivity : Activity(), StrumListener.Callback {
         // The player has both hands on the ukulele: never let the screen dim or lock while the app is open.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("ukulele", MODE_PRIVATE)
+        mode = if (prefs.getInt("mode", 0) == 1) MODE_PROGS else MODE_CHORDS
+        progLearnedOnly = prefs.getBoolean("prog_learned_only", false)
         buildViews()
         applyLayout()
         setContentView(root)
@@ -77,11 +110,12 @@ class MainActivity : Activity(), StrumListener.Callback {
         if (saved != null) {
             tuning = saved
             loadLearned()
-            rebuild()
+            loadProgDone()
+            rebuildAll()
             ready = true
         } else {
             // First start: pick the tuning (standard is preselected). Listening starts after that.
-            rebuild()
+            rebuildAll()
             showTuningDialog(true)
         }
     }
@@ -100,6 +134,7 @@ class MainActivity : Activity(), StrumListener.Callback {
         super.onConfigurationChanged(newConfig)
         applyLayout()
         board.invalidate()
+        progView.invalidate()
     }
 
     // ------------------------------------------------------------------ views
@@ -122,7 +157,27 @@ class MainActivity : Activity(), StrumListener.Callback {
         b.stateListAnimator = null
         b.minHeight = dp(minHeightDp)
         b.minimumHeight = dp(minHeightDp)
-        b.setPadding(dp(14), 0, dp(14), 0)
+        b.setPadding(dp(12), 0, dp(12), 0)
+    }
+
+    private fun smallText(sizeSp: Float, color: Int, bold: Boolean): TextView {
+        val t = TextView(this)
+        t.setTextColor(color)
+        t.textSize = sizeSp
+        t.gravity = Gravity.CENTER
+        if (bold) t.typeface = Typeface.DEFAULT_BOLD
+        return t
+    }
+
+    private fun threeButtons(a: Button, b: Button, c: Button): LinearLayout {
+        val row = LinearLayout(this)
+        row.orientation = LinearLayout.HORIZONTAL
+        for ((i, btn) in listOf(a, b, c).withIndex()) {
+            val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
+            if (i > 0) lp.leftMargin = dp(8)
+            row.addView(btn, lp)
+        }
+        return row
     }
 
     private fun buildViews() {
@@ -130,20 +185,29 @@ class MainActivity : Activity(), StrumListener.Callback {
         root.setBackgroundColor(Pal.BG)
         root.setPadding(dp(14), dp(10), dp(14), dp(12))
 
-        board = FretboardView(this)
-        boardCard = FrameLayout(this)
-        boardCard.background = rounded(Pal.PANEL, 22)
-        boardCard.setPadding(dp(8), dp(8), dp(8), dp(8))
-        boardCard.addView(board, FrameLayout.LayoutParams(MATCH, MATCH))
+        // tabs
+        tabChords = Button(this)
+        tabChords.text = "Chords"
+        tabChords.setOnClickListener { switchMode(MODE_CHORDS) }
+        tabProgs = Button(this)
+        tabProgs.text = "Progressions"
+        tabProgs.setOnClickListener { switchMode(MODE_PROGS) }
+        tabsRow = LinearLayout(this)
+        tabsRow.orientation = LinearLayout.HORIZONTAL
+        tabsRow.addView(tabChords, LinearLayout.LayoutParams(0, WRAP, 1f))
+        val tp = LinearLayout.LayoutParams(0, WRAP, 1f)
+        tp.leftMargin = dp(8)
+        tabsRow.addView(tabProgs, tp)
 
+        // top bar
         progressView = TextView(this)
         progressView.setTextColor(Pal.MUTED)
         progressView.textSize = 14f
         progressView.gravity = Gravity.CENTER_VERTICAL
-        chordsBtn = Button(this)
-        chordsBtn.text = "Chords"
-        styleButton(chordsBtn, Pal.PANEL2, 14f, 38)
-        chordsBtn.setOnClickListener { showChordList() }
+        listBtn = Button(this)
+        listBtn.text = "List"
+        styleButton(listBtn, Pal.PANEL2, 14f, 38)
+        listBtn.setOnClickListener { if (mode == MODE_PROGS) showProgList() else showChordList() }
         menuBtn = Button(this)
         menuBtn.text = "Settings"
         styleButton(menuBtn, Pal.PANEL2, 14f, 38)
@@ -152,40 +216,37 @@ class MainActivity : Activity(), StrumListener.Callback {
         topBar.orientation = LinearLayout.HORIZONTAL
         topBar.gravity = Gravity.CENTER_VERTICAL
         topBar.addView(progressView, LinearLayout.LayoutParams(0, WRAP, 1f))
-        topBar.addView(chordsBtn, LinearLayout.LayoutParams(WRAP, WRAP))
+        topBar.addView(listBtn, LinearLayout.LayoutParams(WRAP, WRAP))
         val gap = LinearLayout.LayoutParams(WRAP, WRAP)
         gap.leftMargin = dp(8)
         topBar.addView(menuBtn, gap)
 
-        titleView = TextView(this)
-        titleView.setTextColor(Pal.TEXT)
-        titleView.typeface = Typeface.DEFAULT_BOLD
-        titleView.gravity = Gravity.CENTER
-        titleView.includeFontPadding = false
-        subView = TextView(this)
-        subView.setTextColor(Pal.MUTED)
-        subView.textSize = 14f
-        subView.gravity = Gravity.CENTER
-        levelView = TextView(this)
-        levelView.setTextColor(Pal.ACCENT)
-        levelView.textSize = 13f
-        levelView.typeface = Typeface.DEFAULT_BOLD
-        levelView.gravity = Gravity.CENTER
-        header = LinearLayout(this)
-        header.orientation = LinearLayout.VERTICAL
-        header.gravity = Gravity.CENTER_HORIZONTAL
-        header.addView(levelView, LinearLayout.LayoutParams(MATCH, WRAP))
-        header.addView(titleView, LinearLayout.LayoutParams(MATCH, WRAP))
-        header.addView(subView, LinearLayout.LayoutParams(MATCH, WRAP))
-
+        // feedback (shared by both tabs)
         hintView = TextView(this)
         hintView.setTextColor(Pal.TEXT)
         hintView.textSize = 16f
         hintView.gravity = Gravity.CENTER
         hintView.minLines = 3
         hintView.setOnClickListener { onHintTapped() }
-
         meter = MeterView(this)
+
+        // Chords tab
+        board = FretboardView(this)
+        boardCard = FrameLayout(this)
+        boardCard.background = rounded(Pal.PANEL, 22)
+        boardCard.setPadding(dp(8), dp(8), dp(8), dp(8))
+        boardCard.addView(board, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        titleView = smallText(44f, Pal.TEXT, true)
+        titleView.includeFontPadding = false
+        subView = smallText(14f, Pal.MUTED, false)
+        levelView = smallText(13f, Pal.ACCENT, true)
+        header = LinearLayout(this)
+        header.orientation = LinearLayout.VERTICAL
+        header.gravity = Gravity.CENTER_HORIZONTAL
+        header.addView(levelView, LinearLayout.LayoutParams(MATCH, WRAP))
+        header.addView(titleView, LinearLayout.LayoutParams(MATCH, WRAP))
+        header.addView(subView, LinearLayout.LayoutParams(MATCH, WRAP))
 
         learnedBtn = Button(this)
         learnedBtn.setOnClickListener { toggleLearned() }
@@ -201,53 +262,105 @@ class MainActivity : Activity(), StrumListener.Callback {
         lp2.leftMargin = dp(6)
         buttons.addView(learnedBtn, lp1)
         buttons.addView(nextBtn, lp2)
+
+        // Progressions tab
+        progView = ProgressionView(this)
+        progView.listener = this
+        progCard = FrameLayout(this)
+        progCard.background = rounded(Pal.PANEL, 22)
+        progCard.setPadding(dp(8), dp(8), dp(8), dp(8))
+        progCard.addView(progView, FrameLayout.LayoutParams(MATCH, MATCH))
+
+        progLevelView = smallText(13f, Pal.ACCENT, true)
+        progTitleView = smallText(28f, Pal.TEXT, true)
+        progSubView = smallText(15f, Pal.MUTED, false)
+        progHeader = LinearLayout(this)
+        progHeader.orientation = LinearLayout.VERTICAL
+        progHeader.gravity = Gravity.CENTER_HORIZONTAL
+        progHeader.addView(progLevelView, LinearLayout.LayoutParams(MATCH, WRAP))
+        progHeader.addView(progTitleView, LinearLayout.LayoutParams(MATCH, WRAP))
+        progHeader.addView(progSubView, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        restartBtn = Button(this)
+        restartBtn.text = "Restart"
+        styleButton(restartBtn, Pal.PANEL2, 16f, 56)
+        restartBtn.setOnClickListener { progRestart() }
+        skipBtn = Button(this)
+        skipBtn.text = "Skip chord"
+        styleButton(skipBtn, Pal.PANEL2, 16f, 56)
+        skipBtn.setOnClickListener { progSkip() }
+        progNextBtn = Button(this)
+        progNextBtn.text = "Next  \u2192"
+        styleButton(progNextBtn, Pal.ACCENT, 16f, 56)
+        progNextBtn.setOnClickListener { progNext() }
+        progButtons = threeButtons(restartBtn, skipBtn, progNextBtn)
     }
 
     private fun detach(v: View) {
         (v.parent as? ViewGroup)?.removeView(v)
     }
 
-    /** Portrait: chord name on top, big diagram, feedback and buttons at the bottom. Landscape: diagram left, controls right. */
+    private fun styleTabs() {
+        styleButton(tabChords, if (mode == MODE_CHORDS) Pal.ACCENT else Pal.PANEL2, 15f, 40)
+        styleButton(tabProgs, if (mode == MODE_PROGS) Pal.ACCENT else Pal.PANEL2, 15f, 40)
+    }
+
+    /**
+     * Portrait: tabs, header, big card, feedback and buttons stacked.
+     * Landscape: the card (neck diagram / chord tiles) on the left, everything else on the right.
+     */
     private fun applyLayout() {
         val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        detach(topBar); detach(header); detach(boardCard); detach(hintView); detach(meter); detach(buttons)
+        val pm = mode == MODE_PROGS
+        val hdr = if (pm) progHeader else header
+        val card = if (pm) progCard else boardCard
+        val btns = if (pm) progButtons else buttons
+        detach(tabsRow); detach(topBar); detach(header); detach(progHeader); detach(boardCard); detach(progCard)
+        detach(hintView); detach(meter); detach(buttons); detach(progButtons)
         root.removeAllViews()
+        titleView.textSize = if (land) 38f else 44f
+        progTitleView.textSize = if (land) 24f else 28f
         if (!land) {
             root.orientation = LinearLayout.VERTICAL
-            titleView.textSize = 44f
-            root.addView(topBar, LinearLayout.LayoutParams(MATCH, WRAP))
-            root.addView(header, LinearLayout.LayoutParams(MATCH, WRAP))
+            root.addView(tabsRow, LinearLayout.LayoutParams(MATCH, WRAP))
+            val tb = LinearLayout.LayoutParams(MATCH, WRAP)
+            tb.topMargin = dp(8)
+            root.addView(topBar, tb)
+            root.addView(hdr, LinearLayout.LayoutParams(MATCH, WRAP))
             val bp = LinearLayout.LayoutParams(MATCH, 0, 1f)
             bp.topMargin = dp(8); bp.bottomMargin = dp(8)
-            root.addView(boardCard, bp)
+            root.addView(card, bp)
             root.addView(hintView, LinearLayout.LayoutParams(MATCH, WRAP))
             val mp = LinearLayout.LayoutParams(MATCH, dp(8))
             mp.topMargin = dp(8); mp.bottomMargin = dp(12)
             root.addView(meter, mp)
-            root.addView(buttons, LinearLayout.LayoutParams(MATCH, WRAP))
+            root.addView(btns, LinearLayout.LayoutParams(MATCH, WRAP))
         } else {
             root.orientation = LinearLayout.HORIZONTAL
-            titleView.textSize = 38f
             val bp = LinearLayout.LayoutParams(0, MATCH, 1.25f)
             bp.rightMargin = dp(12)
-            root.addView(boardCard, bp)
+            root.addView(card, bp)
             val side = LinearLayout(this)
             side.orientation = LinearLayout.VERTICAL
-            side.addView(topBar, LinearLayout.LayoutParams(MATCH, WRAP))
+            side.addView(tabsRow, LinearLayout.LayoutParams(MATCH, WRAP))
+            val tb = LinearLayout.LayoutParams(MATCH, WRAP)
+            tb.topMargin = dp(6)
+            side.addView(topBar, tb)
             val hp = LinearLayout.LayoutParams(MATCH, WRAP)
-            hp.topMargin = dp(6)
-            side.addView(header, hp)
+            hp.topMargin = dp(4)
+            side.addView(hdr, hp)
             side.addView(hintView, LinearLayout.LayoutParams(MATCH, 0, 1f))
             val mp = LinearLayout.LayoutParams(MATCH, dp(8))
             mp.topMargin = dp(6); mp.bottomMargin = dp(10)
             side.addView(meter, mp)
-            side.addView(buttons, LinearLayout.LayoutParams(MATCH, WRAP))
+            side.addView(btns, LinearLayout.LayoutParams(MATCH, WRAP))
             val scroll = ScrollView(this)
             scroll.isFillViewport = true
             scroll.isVerticalScrollBarEnabled = false
             scroll.addView(side, FrameLayout.LayoutParams(MATCH, MATCH))
             root.addView(scroll, LinearLayout.LayoutParams(0, MATCH, 1f))
         }
+        styleTabs()
         styleLearnedButton()
     }
 
@@ -257,9 +370,17 @@ class MainActivity : Activity(), StrumListener.Callback {
         styleButton(learnedBtn, if (l) 0xFF1E9E57.toInt() else Pal.PANEL2, 17f, 56)
     }
 
-    // ------------------------------------------------------------------ chord state
+    private fun switchMode(m: Int) {
+        if (m == mode) return
+        mode = m
+        prefs.edit().putInt("mode", if (m == MODE_PROGS) 1 else 0).apply()
+        if (mode == MODE_PROGS && progs.isNotEmpty() && progLearnedOnly && !progVisible(curProg())) progPos = firstProg()
+        applyLayout()
+        if (mode == MODE_PROGS) showProgression(false) else showCurrent()
+    }
 
-    private fun current(): Chord = cards[order[pos]]
+    // ------------------------------------------------------------------ shared state
+
     private fun learnedKey(c: Chord): String = Tunings.key(tuning) + "/" + c.key
     private fun isLearned(c: Chord): Boolean = learned.contains(learnedKey(c))
 
@@ -273,17 +394,57 @@ class MainActivity : Activity(), StrumListener.Callback {
         prefs.edit().putStringSet("learned", HashSet(learned)).apply()
     }
 
-    private fun firstUnlearned(): Int {
-        for (p in order.indices) if (!isLearned(cards[order[p]])) return p
-        return 0
+    private fun loadProgDone() {
+        progDone.clear()
+        val s = prefs.getStringSet("prog_done", null)
+        if (s != null) progDone.addAll(s)
     }
 
-    /** (Re)creates the chord list and a fresh random order for the current tuning. */
-    private fun rebuild() {
+    private fun saveProgDone() {
+        prefs.edit().putStringSet("prog_done", HashSet(progDone)).apply()
+    }
+
+    /** (Re)creates both lists and fresh random orders for the current tuning. */
+    private fun rebuildAll() {
         cards = Chords.build(tuning)
         order = Chords.buildOrder(cards, rnd)
         pos = firstUnlearned()
+        progs = Progressions.build(cards)
+        progOrder = Progressions.buildOrder(progs, rnd)
+        progPos = firstProg()
         showCurrent()
+        showProgression(true)
+    }
+
+    private fun refreshTopText() {
+        var n = 0
+        if (mode == MODE_PROGS) {
+            val tk = Tunings.key(tuning)
+            for (p in progs) if (progDone.contains(p.id(tk))) n++
+            progressView.text = "Completed $n / ${progs.size}"
+        } else {
+            for (c in cards) if (isLearned(c)) n++
+            progressView.text = "Learned $n / ${cards.size}"
+        }
+    }
+
+    private fun expectedFrets(): IntArray {
+        val s = session
+        if (mode == MODE_PROGS && s != null) return s.chord().frets
+        return current().frets
+    }
+
+    private fun syncListener() {
+        if (cards.isNotEmpty()) listener?.setChord(expectedFrets())
+    }
+
+    // ------------------------------------------------------------------ Chords tab
+
+    private fun current(): Chord = cards[order[pos]]
+
+    private fun firstUnlearned(): Int {
+        for (p in order.indices) if (!isLearned(cards[order[p]])) return p
+        return 0
     }
 
     private fun stringNames(): Array<String> = Array(4) { Notes.name(tuning[it]) }
@@ -296,24 +457,20 @@ class MainActivity : Activity(), StrumListener.Callback {
         if (c.aliases.isNotEmpty()) sub += "\nalso: " + c.aliases.joinToString(", ")
         subView.text = sub
         levelView.text = "LEVEL " + c.level + "  \u00B7  " + Chords.levelName(c.level).uppercase()
-        refreshProgress()
         styleLearnedButton()
-        meter.clear()
-        listener?.setChord(c.frets)
-        setHintIdle()
-    }
-
-    private fun refreshProgress() {
-        var n = 0
-        for (c in cards) if (isLearned(c)) n++
-        progressView.text = "Learned $n / ${cards.size}"
+        if (mode == MODE_CHORDS) {
+            refreshTopText()
+            meter.clear()
+            syncListener()
+            setHintIdle()
+        }
     }
 
     private fun toggleLearned() {
         val k = learnedKey(current())
         if (!learned.remove(k)) learned.add(k)
         saveLearned()
-        refreshProgress()
+        refreshTopText()
         styleLearnedButton()
     }
 
@@ -331,13 +488,6 @@ class MainActivity : Activity(), StrumListener.Callback {
         Toast.makeText(this, "You have learned every chord! Reset progress in Settings to practise again.", Toast.LENGTH_LONG).show()
     }
 
-    // ------------------------------------------------------------------ feedback
-
-    private fun setHint(text: String, color: Int) {
-        hintView.text = text
-        hintView.setTextColor(color)
-    }
-
     private fun setHintIdle() {
         board.setStatus(IntArray(4))
         if (ready && !hasMic()) {
@@ -347,11 +497,7 @@ class MainActivity : Activity(), StrumListener.Callback {
         }
     }
 
-    override fun onLevel(level: Float) {
-        meter.setLevel(level)
-    }
-
-    override fun onVerdict(v: Verdict) {
+    private fun chordVerdict(v: Verdict) {
         if (v.unclear()) {
             board.setStatus(IntArray(4))
             setHint("I can't hear a clear chord \u2014 strum all four strings together.", Pal.MUTED)
@@ -388,6 +534,157 @@ class MainActivity : Activity(), StrumListener.Callback {
         setHint(sb.toString(), Pal.TEXT)
     }
 
+    // ------------------------------------------------------------------ Progressions tab
+
+    private fun curProg(): Progression = progs[progOrder[progPos]]
+
+    private fun progId(p: Progression): String = p.id(Tunings.key(tuning))
+
+    private fun progVisible(p: Progression): Boolean {
+        if (!progLearnedOnly) return true
+        for (c in p.chords) if (!isLearned(c)) return false
+        return true
+    }
+
+    /** First progression (in practice order) that is visible and not completed yet. */
+    private fun firstProg(): Int {
+        for (p in progOrder.indices) {
+            val pr = progs[progOrder[p]]
+            if (progVisible(pr) && !progDone.contains(progId(pr))) return p
+        }
+        for (p in progOrder.indices) if (progVisible(progs[progOrder[p]])) return p
+        return 0
+    }
+
+    private fun showProgression(reset: Boolean) {
+        if (progs.isEmpty()) return
+        val p = curProg()
+        val old = session
+        if (reset || old == null || old.progression !== p) session = ProgressionSession(p)
+        progLevelView.text = "LEVEL " + p.level + "  \u00B7  " + Chords.levelName(p.level).uppercase()
+        progTitleView.text = "Key of " + p.keyName
+        progSubView.text = p.numeralText
+        refreshProgView()
+        if (mode == MODE_PROGS) {
+            refreshTopText()
+            meter.clear()
+            syncListener()
+            setProgHint(null)
+        }
+    }
+
+    private fun refreshProgView() {
+        val s = session ?: return
+        progView.setProgression(s.progression.chords, s.states, if (s.complete) -1 else s.cur)
+    }
+
+    private fun setProgHint(prefix: String?) {
+        val s = session ?: return
+        if (ready && !hasMic()) {
+            setHint("Microphone is off \u2014 tap here to allow it, so I can hear your ukulele.", Pal.MUTED)
+            return
+        }
+        if (s.complete) {
+            setHint("\u2713  Progression complete!\nTap Next for a new one, or tap a chord to practise it again.", Pal.GREEN)
+            return
+        }
+        val msg = "Chord " + (s.cur + 1) + " of " + s.states.size + ": " + s.chord().title +
+            "\nPlay it and strum all four strings."
+        if (prefix != null) setHint(prefix + "\n" + msg, Pal.GREEN) else setHint(msg, Pal.MUTED)
+    }
+
+    private fun progVerdict(v: Verdict) {
+        val s = session ?: return
+        if (s.complete) return
+        if (v.unclear()) {
+            setHint("I can't hear a clear chord \u2014 strum all four strings together.", Pal.MUTED)
+            return
+        }
+        val name = s.chord().title
+        when (s.judged(v.allOk())) {
+            ProgressionSession.Result.FAILED -> {
+                refreshProgView()
+                setHint("\u2717  That didn't sound like $name \u2014 check your fingers and strum again.", Pal.RED)
+            }
+            ProgressionSession.Result.COMPLETED -> {
+                progDone.add(progId(s.progression))
+                saveProgDone()
+                refreshTopText()
+                refreshProgView()
+                setProgHint(null)
+            }
+            ProgressionSession.Result.ADVANCED -> {
+                syncListener()
+                refreshProgView()
+                setProgHint("\u2713  $name")
+            }
+            ProgressionSession.Result.IGNORED -> {
+            }
+        }
+    }
+
+    private fun progRestart() {
+        val s = session ?: return
+        s.restart()
+        refreshProgView()
+        syncListener()
+        setProgHint(null)
+    }
+
+    private fun progSkip() {
+        val s = session ?: return
+        if (s.skip()) {
+            syncListener()
+            refreshProgView()
+            setProgHint(null)
+        }
+    }
+
+    private fun progNext() {
+        val n = progOrder.size
+        if (n == 0) return
+        var p = progPos
+        for (step in 1..n) {
+            p = (p + 1) % n
+            val pr = progs[progOrder[p]]
+            if (progVisible(pr) && !progDone.contains(progId(pr))) {
+                progPos = p
+                showProgression(true)
+                return
+            }
+        }
+        val msg = if (progLearnedOnly) "No unfinished progression uses only your learned chords. Learn more chords or change the filter in Settings."
+        else "You have completed every progression! Reset progress in Settings to practise again."
+        Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+    }
+
+    override fun onTileTapped(index: Int) {
+        val s = session ?: return
+        if (mode != MODE_PROGS) return
+        s.tap(index)
+        refreshProgView()
+        syncListener()
+        setProgHint(null)
+    }
+
+    // ------------------------------------------------------------------ feedback
+
+    private fun setHint(text: String, color: Int) {
+        hintView.text = text
+        hintView.setTextColor(color)
+    }
+
+    override fun onLevel(level: Float) {
+        meter.setLevel(level)
+    }
+
+    override fun onVerdict(v: Verdict) {
+        if (cards.isEmpty()) return
+        // a verdict can arrive just after the chord on screen changed: ignore it if it was for another chord
+        if (!v.frets.contentEquals(expectedFrets())) return
+        if (mode == MODE_PROGS) progVerdict(v) else chordVerdict(v)
+    }
+
     override fun onListenError(message: String) {
         listener = null
         setHint(message, Pal.RED)
@@ -407,7 +704,7 @@ class MainActivity : Activity(), StrumListener.Callback {
         if (hasMic()) {
             startListening()
         } else {
-            setHintIdle()
+            if (mode == MODE_PROGS) setProgHint(null) else setHintIdle()
             if (!micAsked) askMic()
         }
     }
@@ -415,10 +712,10 @@ class MainActivity : Activity(), StrumListener.Callback {
     private fun startListening() {
         if (listener != null) return
         val l = StrumListener(tuning, this)
-        l.setChord(current().frets)
+        l.setChord(expectedFrets())
         listener = l
         l.start()
-        setHintIdle()
+        if (mode == MODE_PROGS) setProgHint(null) else setHintIdle()
     }
 
     private fun stopListening() {
@@ -451,35 +748,82 @@ class MainActivity : Activity(), StrumListener.Callback {
     // ------------------------------------------------------------------ dialogs
 
     private fun showMenu() {
-        val items = arrayOf("Change tuning\u2026", "Reshuffle order", "Reset learned chords", "Tips for best listening")
+        val pm = mode == MODE_PROGS
+        val items = arrayOf(
+            "Change tuning\u2026",
+            "Reshuffle order",
+            if (pm) "Reset completed progressions" else "Reset learned chords",
+            "Progressions use only learned chords: " + (if (progLearnedOnly) "ON" else "OFF"),
+            "Tips for best listening"
+        )
         AlertDialog.Builder(this)
             .setTitle("Tuning: " + Tunings.label(tuning))
             .setItems(items) { _, which ->
                 when (which) {
                     0 -> showTuningDialog(false)
-                    1 -> {
-                        order = Chords.buildOrder(cards, rnd)
-                        pos = firstUnlearned()
-                        showCurrent()
-                    }
+                    1 -> reshuffle()
                     2 -> confirmReset()
-                    3 -> showTips()
+                    3 -> toggleLearnedOnly()
+                    4 -> showTips()
                 }
             }
             .setNegativeButton("Close", null)
             .show()
     }
 
+    private fun reshuffle() {
+        if (mode == MODE_PROGS) {
+            progOrder = Progressions.buildOrder(progs, rnd)
+            progPos = firstProg()
+            showProgression(true)
+        } else {
+            order = Chords.buildOrder(cards, rnd)
+            pos = firstUnlearned()
+            showCurrent()
+        }
+    }
+
+    private fun toggleLearnedOnly() {
+        val want = !progLearnedOnly
+        if (want) {
+            var any = false
+            progLearnedOnly = true
+            for (i in progs.indices) if (progVisible(progs[i])) any = true
+            if (!any) {
+                progLearnedOnly = false
+                Toast.makeText(this, "No progression uses only learned chords yet. Mark more chords as learned in the Chords tab first.", Toast.LENGTH_LONG).show()
+                return
+            }
+        } else {
+            progLearnedOnly = false
+        }
+        prefs.edit().putBoolean("prog_learned_only", progLearnedOnly).apply()
+        progPos = firstProg()
+        showProgression(true)
+        Toast.makeText(this, if (progLearnedOnly) "Progressions now use only chords you marked as learned." else "Progressions now use all chords.", Toast.LENGTH_SHORT).show()
+    }
+
     private fun confirmReset() {
+        val pm = mode == MODE_PROGS
         AlertDialog.Builder(this)
-            .setTitle("Reset learned chords?")
-            .setMessage("All chords will be marked as not learned (for the current tuning).")
+            .setTitle(if (pm) "Reset completed progressions?" else "Reset learned chords?")
+            .setMessage(
+                if (pm) "All progressions will be marked as not completed (for the current tuning)."
+                else "All chords will be marked as not learned (for the current tuning)."
+            )
             .setPositiveButton("Reset") { _, _ ->
                 val prefix = Tunings.key(tuning) + "/"
-                learned.removeAll { it.startsWith(prefix) }
-                saveLearned()
-                pos = firstUnlearned()
-                showCurrent()
+                if (pm) {
+                    progDone.removeAll { it.startsWith(prefix) }
+                    saveProgDone()
+                    progPos = firstProg()
+                    showProgression(true)
+                } else {
+                    learned.removeAll { it.startsWith(prefix) }
+                    saveLearned()
+                    pos = firstUnlearned()
+                    showCurrent()
+                }
             }
             .setNegativeButton("Cancel", null)
             .show()
@@ -492,7 +836,9 @@ class MainActivity : Activity(), StrumListener.Callback {
                 "\u2022 Tune your ukulele first.\n" +
                     "\u2022 Use a quiet room and keep the phone close to the ukulele.\n" +
                     "\u2022 Press the chord, then strum all four strings together and let them ring.\n" +
-                    "\u2022 Green = that string sounds right. Red = wrong fret or not ringing. Fix it and strum again.\n" +
+                    "\u2022 Chords tab: green = that string sounds right, red = wrong fret or not ringing.\n" +
+                    "\u2022 Progressions tab: play the highlighted chord. Its tile turns green when it sounds right and the " +
+                    "next one is highlighted; red means try again. Tap a tile to jump to that chord, or use Skip chord.\n" +
                     "\u2022 When two strings sound the same note (or an octave apart) the app can't tell which one made it, " +
                     "so it may accept a muted string there.\n" +
                     "\u2022 The screen stays on while the app is open."
@@ -514,6 +860,25 @@ class MainActivity : Activity(), StrumListener.Callback {
                 val p = order.indexOf(which)
                 pos = if (p < 0) 0 else p
                 showCurrent()
+            }
+            .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showProgList() {
+        val idx = ArrayList<Int>()
+        for (i in progs.indices) if (progVisible(progs[i])) idx.add(i)
+        val tk = Tunings.key(tuning)
+        val labels = Array(idx.size) { k ->
+            val p = progs[idx[k]]
+            (if (progDone.contains(p.id(tk))) "\u2713  " else "      ") + p.chordText + "     L" + p.level
+        }
+        AlertDialog.Builder(this)
+            .setTitle("All progressions \u2013 easiest first")
+            .setItems(labels) { _, which ->
+                val p = progOrder.indexOf(idx[which])
+                progPos = if (p < 0) 0 else p
+                showProgression(true)
             }
             .setNegativeButton("Close", null)
             .show()
@@ -583,7 +948,8 @@ class MainActivity : Activity(), StrumListener.Callback {
         tuning = newTuning
         prefs.edit().putString("tuning", Tunings.key(tuning)).apply()
         loadLearned()
-        rebuild()
+        loadProgDone()
+        rebuildAll()
         ready = true
         ensureListening()
     }

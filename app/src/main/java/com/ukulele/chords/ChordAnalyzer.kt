@@ -22,7 +22,8 @@ class Verdict(
     val status: IntArray,
     val foundFret: IntArray,   // for ST_WRONG: the fret that seems to be sounding; otherwise -1 / expected fret
     val residual: Double,
-    val coverage: Double
+    val coverage: Double,
+    val frets: IntArray = IntArray(4)   // the chord (frets per string) this verdict was judged against
 ) {
     fun allOk(): Boolean {
         for (s in status) if (s != ST_OK) return false
@@ -259,7 +260,7 @@ class ChordAnalyzer(val tuning: IntArray, val sampleRate: Int) {
 
         val status = IntArray(4)
         val found = IntArray(4) { -1 }
-        if (coverage < MIN_COVERAGE || residual > MAX_RESIDUAL) return Verdict(status, found, residual, coverage)
+        if (coverage < MIN_COVERAGE || residual > MAX_RESIDUAL) return Verdict(status, found, residual, coverage, frets.clone())
 
         val harm = BooleanArray(pCount)
         for (k in 0 until pCount) if (mult[k] > 0) {
@@ -325,7 +326,7 @@ class ChordAnalyzer(val tuning: IntArray, val sampleRate: Int) {
                 found[i] = frets[i]
             }
         }
-        return Verdict(status, found, residual, coverage)
+        return Verdict(status, found, residual, coverage, frets.clone())
     }
 }
 
@@ -464,6 +465,6 @@ class StrumTracker(private val an: ChordAnalyzer, private val sampleRate: Int) {
                 }
             }
         }
-        return Verdict(st, fo, last.residual, last.coverage)
+        return Verdict(st, fo, last.residual, last.coverage, last.frets)
     }
 }

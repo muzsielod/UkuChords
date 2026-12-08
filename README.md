@@ -8,6 +8,11 @@ turns **green** on strings that sound right and **red** on strings that don't.
   and neighbours never share a root (C -> Am -> F, not C -> C7 -> Cmaj7)
 * Mark chords as learned (remembered), skip with Next, jump anywhere via the Chords list
 * Tuning chosen on first start and remembered: standard GCEA, low G, baritone, D tuning, or custom. All chord shapes are recomputed for the tuning
+* **Progressions tab**: 400+ practice progressions of 5-6 chords (every key, major and minor) to train chord changes.
+  Easiest first (chord difficulty + how far the fingers must travel between chords), shuffled inside blocks of similar
+  difficulty. Play the highlighted chord: its tile turns green (and the next chord is highlighted) when it sounds right,
+  red when it doesn't. Tap a tile to jump to it; Restart, Skip chord and Next are below. Finished progressions are
+  remembered, and Settings can limit progressions to chords you marked as learned
 * Screen stays on while the app is open; portrait and landscape layouts
 
 ## Build without a PC

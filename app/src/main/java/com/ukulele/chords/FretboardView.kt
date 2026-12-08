@@ -32,39 +32,17 @@ object Pal {
 }
 
 /**
- * Draws the ukulele neck with the chord. Portrait-ish box: chord diagram (nut on top, strings G C E A left to
- * right). Wide box: horizontal neck (nut on the left, A string on top) like tablature.
- * Dots turn green when that string is played correctly and red when it is wrong / not heard.
+ * Draws one ukulele chord. Tall box: chord diagram (nut on top, strings G C E A left to right). Wide box:
+ * horizontal neck (nut on the left, A string on top) like tablature. [mini] = small tile version (always vertical,
+ * no labels or finger numbers). Dots turn green when that string is played correctly, red when wrong / not heard.
  */
-class FretboardView(context: Context) : View(context) {
-    private var frets = IntArray(4)
-    private var fingers = IntArray(4)
-    private var baseFret = 1
-    private var fretCount = 5
-    private var names = arrayOf("G", "C", "E", "A")
-    private var status = IntArray(4)
-
+class ChordPainter {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.DEFAULT_BOLD
     }
     private val rect = RectF()
-
-    fun setChord(frets: IntArray, fingers: IntArray, baseFret: Int, fretCount: Int, names: Array<String>) {
-        this.frets = frets.clone()
-        this.fingers = fingers.clone()
-        this.baseFret = baseFret
-        this.fretCount = fretCount
-        this.names = names.clone()
-        this.status = IntArray(4)
-        invalidate()
-    }
-
-    fun setStatus(s: IntArray) {
-        status = s.clone()
-        invalidate()
-    }
 
     private fun isBad(st: Int) = st == ST_WRONG || st == ST_MISSING
 
@@ -75,16 +53,21 @@ class FretboardView(context: Context) : View(context) {
         c.drawText(text, cx, cy - (fm.ascent + fm.descent) / 2f, textPaint)
     }
 
-    override fun onDraw(canvas: Canvas) {
-        val w = width.toFloat()
-        val h = height.toFloat()
+    fun draw(
+        canvas: Canvas, w: Float, h: Float, frets: IntArray, fingers: IntArray, baseFret: Int, fretCount: Int,
+        names: Array<String>, status: IntArray, mini: Boolean
+    ) {
         if (w < 10f || h < 10f) return
         val fc = fretCount
-        val horizontal = w > h * 1.15f
+        val horizontal = !mini && w > h * 1.15f
         val g: Float
         val x0: Float
         val y0: Float
-        if (!horizontal) {
+        if (mini) {
+            g = min(w / 5.4f, h / (fc + 1.3f))
+            x0 = (w - 3f * g) / 2f
+            y0 = (h - (fc + 0.85f) * g) / 2f + 0.85f * g
+        } else if (!horizontal) {
             g = min(w / 5.2f, h / (fc + 2.0f))
             x0 = (w - 3f * g) / 2f
             y0 = (h - fc * g) / 2f
@@ -199,7 +182,7 @@ class FretboardView(context: Context) : View(context) {
                     paint.color = Pal.alpha(if (bad) Pal.RED else Pal.GREEN, 110)
                     canvas.drawCircle(cx, cy, 0.46f * g, paint)
                 }
-                if (fingers[s] > 0) {
+                if (!mini && fingers[s] > 0) {
                     drawCentered(canvas, fingers[s].toString(), cx, cy, 0.42f * g, if (st == ST_OK || bad) Pal.WHITE else Pal.DOT_TEXT)
                 }
             } else {
@@ -218,17 +201,51 @@ class FretboardView(context: Context) : View(context) {
             }
         }
 
-        // string names
-        val lt = if (!horizontal) fcf + 0.7f else -1.5f
-        for (s in 0 until 4) {
-            val sf = s.toFloat()
-            drawCentered(canvas, names[s], px(sf, lt), py(sf, lt), 0.40f * g, Pal.MUTED)
+        if (!mini) {
+            // string names
+            val lt = if (!horizontal) fcf + 0.7f else -1.5f
+            for (s in 0 until 4) {
+                val sf = s.toFloat()
+                drawCentered(canvas, names[s], px(sf, lt), py(sf, lt), 0.40f * g, Pal.MUTED)
+            }
         }
         // position marker for chords higher up the neck
         if (baseFret > 1) {
-            if (!horizontal) drawCentered(canvas, baseFret.toString() + "fr", x0 - pad - 0.55f * g, y0 + 0.5f * g, 0.36f * g, Pal.MUTED)
-            else drawCentered(canvas, baseFret.toString() + "fr", x0 + 0.5f * g, y0 - pad - 0.4f * g, 0.36f * g, Pal.MUTED)
+            val label = baseFret.toString() + "fr"
+            if (mini) drawCentered(canvas, label, x0 - pad - 0.5f * g, y0 + 0.5f * g, 0.45f * g, Pal.MUTED)
+            else if (!horizontal) drawCentered(canvas, label, x0 - pad - 0.55f * g, y0 + 0.5f * g, 0.36f * g, Pal.MUTED)
+            else drawCentered(canvas, label, x0 + 0.5f * g, y0 - pad - 0.4f * g, 0.36f * g, Pal.MUTED)
         }
+    }
+}
+
+/** The big neck diagram on the Chords tab. */
+class FretboardView(context: Context) : View(context) {
+    private var frets = IntArray(4)
+    private var fingers = IntArray(4)
+    private var baseFret = 1
+    private var fretCount = 5
+    private var names = arrayOf("G", "C", "E", "A")
+    private var status = IntArray(4)
+    private val painter = ChordPainter()
+
+    fun setChord(frets: IntArray, fingers: IntArray, baseFret: Int, fretCount: Int, names: Array<String>) {
+        this.frets = frets.clone()
+        this.fingers = fingers.clone()
+        this.baseFret = baseFret
+        this.fretCount = fretCount
+        this.names = names.clone()
+        this.status = IntArray(4)
+        invalidate()
+    }
+
+    fun setStatus(s: IntArray) {
+        status = s.clone()
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        painter.draw(canvas, width.toFloat(), height.toFloat(), frets, fingers, baseFret, fretCount, names, status, false)
     }
 }
 
