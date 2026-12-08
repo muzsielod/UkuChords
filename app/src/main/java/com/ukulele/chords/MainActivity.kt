@@ -20,6 +20,7 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -43,6 +44,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private var micAsked = false
     private val rnd = Random()
     private var mode = MODE_CHORDS
+    private var showUnlearnedOnly = false
 
     // Chords tab
     private var cards: List<Chord> = emptyList()
@@ -105,6 +107,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         prefs = getSharedPreferences("ukulele", MODE_PRIVATE)
         mode = if (prefs.getInt("mode", 0) == 1) MODE_PROGS else MODE_CHORDS
         progLearnedOnly = prefs.getBoolean("prog_learned_only", false)
+        showUnlearnedOnly = prefs.getBoolean("show_unlearned_only", false)
         buildViews()
         applyLayout()
         setContentView(root)
@@ -486,7 +489,17 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     }
 
     private fun updateChordNavigationButtons() {
-        val canGoBack = chordHistoryIndex > 0
+        var previousIndex = chordHistoryIndex - 1
+        var canGoBack = false
+        while (previousIndex >= 0) {
+            val historyPosition = chordHistory[previousIndex]
+            val previousChord = cards[order[historyPosition]]
+            if (!showUnlearnedOnly || !isLearned(previousChord)) {
+                canGoBack = true
+                break
+            }
+            previousIndex--
+        }
         backBtn.isEnabled = canGoBack
         backBtn.alpha = if (canGoBack) 1f else 0.45f
     }
@@ -520,19 +533,27 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     }
 
     private fun goPrevious() {
-        if (chordHistoryIndex <= 0) return
-        chordHistoryIndex--
-        pos = chordHistory[chordHistoryIndex]
-        showCurrent()
+        while (chordHistoryIndex > 0) {
+            chordHistoryIndex--
+            pos = chordHistory[chordHistoryIndex]
+            if (!showUnlearnedOnly || !isLearned(current())) {
+                showCurrent()
+                return
+            }
+        }
+        updateChordNavigationButtons()
     }
 
     private fun goNext() {
-        // If the player went Back, first move forward through the visited chord history.
-        if (chordHistoryIndex < chordHistory.lastIndex) {
+        // If the player went Back, move forward through the visited history,
+        // skipping chords that have since been marked as learned while filtering.
+        while (chordHistoryIndex < chordHistory.lastIndex) {
             chordHistoryIndex++
             pos = chordHistory[chordHistoryIndex]
-            showCurrent()
-            return
+            if (!showUnlearnedOnly || !isLearned(current())) {
+                showCurrent()
+                return
+            }
         }
 
         val n = order.size
@@ -810,26 +831,57 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
     private fun showMenu() {
         val pm = mode == MODE_PROGS
-        val items = arrayOf(
-            "Change tuning\u2026",
-            "Reshuffle order",
-            if (pm) "Reset completed progressions" else "Reset learned chords",
-            "Progressions use only learned chords: " + (if (progLearnedOnly) "ON" else "OFF"),
-            "Tips for best listening"
-        )
-        AlertDialog.Builder(this)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), dp(8))
+        }
+
+        val unlearnedCheck = CheckBox(this).apply {
+            text = "Show only unlearned chords"
+            textSize = 15f
+            setTextColor(Pal.TEXT)
+            buttonTintList = ColorStateList.valueOf(Pal.ACCENT)
+            isChecked = showUnlearnedOnly
+        }
+        unlearnedCheck.setOnCheckedChangeListener { _, checked ->
+            showUnlearnedOnly = checked
+            prefs.edit().putBoolean("show_unlearned_only", checked).apply()
+            updateChordNavigationButtons()
+        }
+        content.addView(unlearnedCheck, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            isVerticalScrollBarEnabled = false
+            addView(content, FrameLayout.LayoutParams(MATCH, WRAP))
+        }
+        val dialog = AlertDialog.Builder(this)
             .setTitle("Tuning: " + Tunings.label(tuning))
-            .setItems(items) { _, which ->
-                when (which) {
-                    0 -> showTuningDialog(false)
-                    1 -> reshuffle()
-                    2 -> confirmReset()
-                    3 -> toggleLearnedOnly()
-                    4 -> showTips()
-                }
-            }
+            .setView(scroll)
             .setNegativeButton("Close", null)
-            .show()
+            .create()
+
+        fun addAction(label: String, action: () -> Unit) {
+            val button = Button(this)
+            button.text = label
+            styleButton(button, Pal.PANEL2, 14f, 42)
+            val lp = LinearLayout.LayoutParams(MATCH, WRAP)
+            lp.topMargin = dp(6)
+            content.addView(button, lp)
+            button.setOnClickListener {
+                dialog.dismiss()
+                action()
+            }
+        }
+
+        addAction("Change tuning\u2026") { showTuningDialog(false) }
+        addAction("Reshuffle order") { reshuffle() }
+        addAction(if (pm) "Reset completed progressions" else "Reset learned chords") { confirmReset() }
+        addAction("Progressions use only learned chords: " + (if (progLearnedOnly) "ON" else "OFF")) {
+            toggleLearnedOnly()
+        }
+        addAction("Tips for best listening") { showTips() }
+        dialog.show()
     }
 
     private fun reshuffle() {
@@ -911,16 +963,24 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     }
 
     private fun showChordList() {
-        val labels = Array(cards.size) { i ->
-            val c = cards[i]
+        val visibleCards = cards.indices.filter { index ->
+            !showUnlearnedOnly || !isLearned(cards[index])
+        }
+        if (visibleCards.isEmpty()) {
+            Toast.makeText(this, "Every chord is marked as learned.", Toast.LENGTH_LONG).show()
+            return
+        }
+        val labels = Array(visibleCards.size) { row ->
+            val c = cards[visibleCards[row]]
             var t = (if (isLearned(c)) "\u2713  " else "      ") + c.title
             if (c.aliases.isNotEmpty()) t += "  /  " + c.aliases.take(2).joinToString(" / ")
             t + "     L" + c.level
         }
         AlertDialog.Builder(this)
-            .setTitle("All chords \u2013 easiest first")
+            .setTitle(if (showUnlearnedOnly) "Unlearned chords" else "All chords \u2013 easiest first")
             .setItems(labels) { _, which ->
-                val p = order.indexOf(which)
+                val cardIndex = visibleCards[which]
+                val p = order.indexOf(cardIndex)
                 pos = if (p < 0) 0 else p
                 recordChordPosition(pos)
                 showCurrent()
