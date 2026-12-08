@@ -20,14 +20,17 @@ An Android practice app for learning ukulele chords, chord changes, fingerpickin
 
 ### Fingerpicking
 
-- Nine exercises build from open-string walks and thumb-and-finger patterns to arpeggios and eight-note rolls.
-- Exercises are ordered by level and by increasing note/rhythm complexity within each level. The display shows string numbers, tuning-specific note names, beat counts, and eighth-note “&” counts.
-- The microphone checks that individual open strings are picked in the expected order and at the displayed tempo. A correctly completed pattern is marked complete.
+- Sixteen exercises use familiar P-I-M-A fingerstyle ideas: forward/reverse rolls, P-I-M-I and P-M-I-M returns, alternating-thumb bass, arpeggio waves, and a 3/4 waltz roll.
+- P = thumb on string 4, I = index on string 3, M = middle on string 2, and A = ring finger on string 1. The guide shows both the finger cue and the selected tuning’s note name for each string.
+- Exercises are ordered by level and by increasing note/rhythm complexity within each level, from one-note-per-beat rolls to eighth-note patterns.
+- Tap **Rhythm** for a silent visual metronome: each beat and subdivision lights up at the exercise tempo, including rests. Use **Back**, **Try again**, and **Next pattern** to navigate the exercises.
+- The microphone checks that individual open strings are picked in the expected order and at the displayed tempo. A correctly completed pattern is marked complete. These drills use open strings rather than evaluating a fretted chord shape.
 
 ### Strumming
 
-- Six exercises progress from steady downstrokes through down/up rhythms, pauses, island rhythm, and syncopation.
-- D and U indicate the taught downstroke/upstroke; dots indicate rests. The microphone checks attack count and timing against the displayed rhythm and marks a correctly performed pattern complete.
+- Fifteen exercises cover quarter-note and eighth-note strokes, down-up pairs, 3/4 waltz patterns, the common D-DU-UDU island/Calypso groove, and syncopated upstroke variations.
+- D and U indicate the taught downstroke/upstroke; dots indicate rests. Each exercise shows its meter, beat count, and subdivision cues. The microphone checks attack count and timing against the displayed rhythm and marks a correctly performed pattern complete.
+- Tap **Rhythm** to animate the beat guide at the pattern tempo; play only on lit D/U cells and let the rests pass.
 - A phone’s mono microphone cannot reliably identify physical stroke direction, so the app does not claim to verify whether a stroke was physically down or up.
 
 ### Tuning and practice settings

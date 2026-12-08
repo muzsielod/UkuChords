@@ -13,6 +13,8 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -71,6 +73,22 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private var patternFailed = false
     private val pickingDone = HashSet<String>()
     private val strummingDone = HashSet<String>()
+    private val metronomeHandler = Handler(Looper.getMainLooper())
+    private var metronomeRunning = false
+    private var metronomeSlot = 0
+    private val metronomeTick = object : Runnable {
+        override fun run() {
+            if (!metronomeRunning || !isPatternMode()) return
+            val pattern = currentPattern()
+            if (pattern == null) {
+                stopMetronome()
+                return
+            }
+            patternView.setActiveSlot(metronomeSlot)
+            metronomeSlot = (metronomeSlot + 1) % pattern.symbols.size
+            metronomeHandler.postDelayed(this, pattern.stepDurationMs.toLong().coerceAtLeast(1L))
+        }
+    }
 
     // shared views
     private lateinit var root: LinearLayout
@@ -118,6 +136,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private lateinit var patternLevelView: TextView
     private lateinit var patternTitleView: TextView
     private lateinit var patternSubView: TextView
+    private lateinit var patternMetronomeBtn: Button
 
     // ------------------------------------------------------------------ lifecycle
 
@@ -155,6 +174,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     }
 
     override fun onPause() {
+        stopMetronome()
         stopListening()
         super.onPause()
     }
@@ -185,6 +205,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         b.typeface = Typeface.DEFAULT_BOLD
         b.background = RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), rounded(bg, 14), null)
         b.stateListAnimator = null
+        b.minWidth = 0
+        b.minimumWidth = 0
         b.minHeight = dp(minHeightDp)
         b.minimumHeight = dp(minHeightDp)
         b.setPadding(dp(12), 0, dp(12), 0)
@@ -377,15 +399,30 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         patternSubView = smallText(14f, Pal.MUTED, false)
         patternSubView.maxLines = 2
         patternSubView.ellipsize = android.text.TextUtils.TruncateAt.END
+        val patternTitleRow = LinearLayout(this)
+        patternTitleRow.orientation = LinearLayout.HORIZONTAL
+        patternTitleRow.gravity = Gravity.CENTER_VERTICAL
+        patternTitleRow.addView(patternTitleView, LinearLayout.LayoutParams(0, WRAP, 1f))
+        patternMetronomeBtn = Button(this)
+        patternMetronomeBtn.text = "\u25B6 Rhythm"
+        patternMetronomeBtn.contentDescription =
+            "Start the silent rhythm guide. Each cell lights up on its beat, including rests."
+        styleButton(patternMetronomeBtn, Pal.PANEL2, 13f, 38)
+        patternMetronomeBtn.setOnClickListener {
+            if (metronomeRunning) stopMetronome() else startMetronome()
+        }
+        val rhythmButtonLp = LinearLayout.LayoutParams(WRAP, dp(38))
+        rhythmButtonLp.leftMargin = dp(8)
+        patternTitleRow.addView(patternMetronomeBtn, rhythmButtonLp)
         patternHeader = LinearLayout(this)
         patternHeader.orientation = LinearLayout.VERTICAL
         patternHeader.gravity = Gravity.CENTER_HORIZONTAL
         patternHeader.addView(patternLevelView, LinearLayout.LayoutParams(MATCH, WRAP))
-        patternHeader.addView(patternTitleView, LinearLayout.LayoutParams(MATCH, WRAP))
+        patternHeader.addView(patternTitleRow, LinearLayout.LayoutParams(MATCH, WRAP))
         patternHeader.addView(patternSubView, LinearLayout.LayoutParams(MATCH, WRAP))
 
         restartBtn.setOnClickListener {
-            if (isPatternMode()) resetPatternAttempt() else progRestart()
+            if (isPatternMode()) previousPattern() else progRestart()
         }
         skipBtn.setOnClickListener {
             if (isPatternMode()) resetPatternAttempt() else progSkip()
@@ -400,10 +437,19 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     }
 
     private fun styleTabs() {
-        styleButton(tabChords, if (mode == MODE_CHORDS) Pal.ACCENT else Pal.PANEL2, 11.5f, 40)
-        styleButton(tabProgs, if (mode == MODE_PROGS) Pal.ACCENT else Pal.PANEL2, 11.5f, 40)
-        styleButton(tabPicking, if (mode == MODE_PICKING) Pal.ACCENT else Pal.PANEL2, 11.5f, 40)
-        styleButton(tabStrumming, if (mode == MODE_STRUMMING) Pal.ACCENT else Pal.PANEL2, 11.5f, 40)
+        val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val textSize = if (land) 10f else 11.5f
+        val height = if (land) 36 else 40
+        val horizontalPadding = dp(if (land) 3 else 12)
+        for ((button, selected) in listOf(
+            tabChords to (mode == MODE_CHORDS),
+            tabProgs to (mode == MODE_PROGS),
+            tabPicking to (mode == MODE_PICKING),
+            tabStrumming to (mode == MODE_STRUMMING)
+        )) {
+            styleButton(button, if (selected) Pal.ACCENT else Pal.PANEL2, textSize, height)
+            button.setPadding(horizontalPadding, 0, horizontalPadding, 0)
+        }
     }
 
     private fun isPatternMode(): Boolean =
@@ -435,8 +481,16 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         titleView.textSize = if (land) 38f else 44f
         progTitleView.textSize = if (land) 24f else 28f
         patternTitleView.textSize = if (land) 24f else 30f
+        restartBtn.text = if (patternMode) "Back" else "Restart"
         skipBtn.text = if (patternMode) "Try again" else "Skip chord"
         progNextBtn.text = if (patternMode) "Next pattern" else "Next  →"
+        val actionTextSize = if (land) 13f else 16f
+        val actionHeight = if (land) 44 else 56
+        styleButton(backBtn, Pal.PANEL2, actionTextSize, if (land) 44 else 52)
+        styleButton(nextBtn, Pal.ACCENT, actionTextSize, if (land) 44 else 52)
+        styleButton(restartBtn, Pal.PANEL2, actionTextSize, actionHeight)
+        styleButton(skipBtn, Pal.PANEL2, actionTextSize, actionHeight)
+        styleButton(progNextBtn, Pal.ACCENT, actionTextSize, actionHeight)
         if (!land) {
             root.orientation = LinearLayout.VERTICAL
             root.addView(tabsRow, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -476,15 +530,15 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 learnedLp.topMargin = dp(2)
                 side.addView(learnedBar, learnedLp)
             }
-            side.addView(hintView, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            side.addView(hintView, LinearLayout.LayoutParams(MATCH, WRAP))
             val mp = LinearLayout.LayoutParams(MATCH, dp(8))
             mp.topMargin = dp(6); mp.bottomMargin = dp(10)
             side.addView(meter, mp)
             side.addView(btns, LinearLayout.LayoutParams(MATCH, WRAP))
             val scroll = ScrollView(this)
-            scroll.isFillViewport = true
+            scroll.isFillViewport = false
             scroll.isVerticalScrollBarEnabled = false
-            scroll.addView(side, FrameLayout.LayoutParams(MATCH, MATCH))
+            scroll.addView(side, FrameLayout.LayoutParams(MATCH, WRAP))
             root.addView(scroll, LinearLayout.LayoutParams(0, MATCH, 1f))
         }
         styleTabs()
@@ -500,6 +554,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
     private fun switchMode(m: Int) {
         if (m == mode) return
+        stopMetronome()
         mode = m
         prefs.edit().putInt("mode", m).apply()
         if (mode == MODE_PROGS && progs.isNotEmpty() && progLearnedOnly && !progVisible(curProg())) progPos = firstProg()
@@ -565,15 +620,16 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
     private fun setPatternHintIdle() {
         if (ready && !hasMic()) {
-            setHint("Microphone is off — tap here to allow it, so I can hear your ukulele.", Pal.MUTED)
+            setHint("Microphone is off — tap here to allow it. Tap Rhythm to see the beat guide.", Pal.MUTED)
         } else if (mode == MODE_PICKING) {
-            setHint("Pluck the open strings in order. Follow the beat numbers and '&' cues for eighth notes.", Pal.MUTED)
+            setHint("Tap Rhythm to see each beat light up. Pluck the shown open string on its count.", Pal.MUTED)
         } else {
-            setHint("Follow the D/U symbols and beat count. I check stroke timing and count, not physical direction.", Pal.MUTED)
+            setHint("Tap Rhythm to see each count and rest light up. Strum on D/U; skip the dots.", Pal.MUTED)
         }
     }
 
     private fun showPattern(reset: Boolean) {
+        stopMetronome()
         val p = currentPattern() ?: return
         if (reset) {
             patternProgress = 0
@@ -588,9 +644,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         }
         patternTitleView.text = p.title
         patternSubView.text = if (p.kind == PracticeKind.PICKING) {
-            "${p.bpm} BPM · ${p.eventCount} notes · Open strings · ${p.description}"
+            "${p.bpm} BPM · P thumb / I index / M middle / A ring · Open strings · ${p.description}"
         } else {
-            "${p.bpm} BPM · ${p.eventCount} strokes · D = down, U = up · ${p.description}"
+            "${p.bpm} BPM · ${p.timeSignature} · ${p.eventCount} strokes · D = down, U = up · ${p.description}"
         }
         patternCard.contentDescription = "Level ${p.level}. ${p.title}. ${p.description}"
         patternView.setPattern(p, patternProgress, patternFailed, stringNames())
@@ -627,12 +683,41 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         Toast.makeText(this, "You have completed every pattern in this tab. The first exercise is ready to practise again.", Toast.LENGTH_LONG).show()
     }
 
+    private fun previousPattern() {
+        val list = activePatterns()
+        if (list.isEmpty()) return
+        setPatternPosition((patternPosition() - 1 + list.size) % list.size)
+        showPattern(true)
+    }
+
+    private fun startMetronome() {
+        if (currentPattern() == null) return
+        metronomeRunning = true
+        metronomeSlot = 0
+        patternMetronomeBtn.text = "\u25A0 Stop"
+        patternMetronomeBtn.contentDescription = "Stop the silent rhythm guide."
+        metronomeTick.run()
+    }
+
+    private fun stopMetronome() {
+        metronomeRunning = false
+        metronomeHandler.removeCallbacks(metronomeTick)
+        if (::patternView.isInitialized) patternView.setActiveSlot(-1)
+        if (::patternMetronomeBtn.isInitialized) {
+            patternMetronomeBtn.text = "\u25B6 Rhythm"
+            patternMetronomeBtn.contentDescription =
+                "Start the silent rhythm guide. Each cell lights up on its beat, including rests."
+        }
+    }
+
     private fun showPatternList() {
         val list = activePatterns()
         if (list.isEmpty()) return
         val labels = Array(list.size) { i ->
             val p = list[i]
-            (if (isPatternDone(p)) "✓  " else "    ") + p.title + "    L" + p.level + " · " + p.bpm + " BPM"
+            val meter = if (p.kind == PracticeKind.STRUMMING) " · ${p.timeSignature}" else ""
+            (if (isPatternDone(p)) "✓  " else "    ") + p.title +
+                "    L${p.level}$meter · ${p.bpm} BPM"
         }
         AlertDialog.Builder(this)
             .setTitle(if (mode == MODE_PICKING) "Fingerpicking · easiest first" else "Strumming · easiest first")
@@ -1035,6 +1120,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         patternProgress = feedback.progress
         patternFailed = !feedback.correct
         if (feedback.complete && feedback.correct) {
+            stopMetronome()
             patternDoneSet().add(patternStoreKey(p))
             savePatternDone()
             patternProgress = feedback.total
@@ -1273,8 +1359,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                     "\u2022 Chords tab: green = that string sounds right, red = wrong fret or not ringing.\n" +
                     "\u2022 Progressions tab: play the highlighted chord. Its tile turns green when it sounds right and the " +
                     "next one is highlighted; red means try again. Tap a tile to jump to that chord, or use Skip chord.\n" +
-                    "\u2022 Picking tab: practise the open strings one at a time in the displayed order and tempo.\n" +
-                    "\u2022 Strumming tab: D means down and U means up. The microphone checks stroke count and timing, " +
+                    "\u2022 Picking tab: P/I/M/A mean thumb/index/middle/ring. Follow the finger cue and matching string number.\n" +
+                    "\u2022 Strumming tab: D means down, U means up, and the meter/count cues show the rhythm. The microphone checks stroke count and timing, " +
                     "but cannot reliably identify physical stroke direction.\n" +
                     "\u2022 When two strings sound the same note (or an octave apart) the app can't tell which one made it, " +
                     "so it may accept a muted string there.\n" +

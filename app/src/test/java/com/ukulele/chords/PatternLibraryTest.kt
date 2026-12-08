@@ -29,7 +29,7 @@ class PatternLibraryTest {
         val regularRoll = patterns.single { it.id == "pick-4-2-3-1-repeat" }
         val quickRoll = patterns.single { it.id == "pick-4-2-3-1-eighths" }
 
-        assertEquals(9, patterns.size)
+        assertEquals(16, patterns.size)
         assertEquals(1, regularRoll.subdivisionsPerBeat)
         assertEquals(2, quickRoll.subdivisionsPerBeat)
         assertEquals(8, quickRoll.eventCount)
@@ -37,18 +37,52 @@ class PatternLibraryTest {
     }
 
     @Test
+    fun pickingPatternsUseStandardPimaFingerAssignments() {
+        val patterns = PatternLibrary.forKind(PracticeKind.PICKING)
+        val forward = patterns.single { it.id == "pick-4-3-2-1" }
+        val arpeggio = patterns.single { it.id == "pick-4-2-3-1" }
+        assertEquals(patterns.size, patterns.map { it.id }.distinct().size)
+
+        assertEquals(listOf("P", "I", "M", "A"), forward.fingerSequence)
+        assertEquals(listOf(4, 3, 2, 1), forward.stringSequence)
+        assertEquals(listOf("P", "M", "I", "A"), arpeggio.fingerSequence)
+    }
+
+    @Test
     fun strummingEventsMatchOnlyDAndUSlots() {
-        val pattern = PatternLibrary.forKind(PracticeKind.STRUMMING)
-            .single { it.id == "strum-down-up-pauses" }
+        val patterns = PatternLibrary.forKind(PracticeKind.STRUMMING)
+        val pattern = patterns.single { it.id == "strum-down-up-pauses" }
 
         assertEquals(6, pattern.eventCount)
         assertEquals(listOf(0, 1, 2, 4, 5, 6), pattern.eventSlots)
+        assertEquals(15, patterns.size)
+        assertEquals(patterns.size, patterns.map { it.id }.distinct().size)
+    }
+
+    @Test
+    fun waltzAndIslandStrumsUseRecognizableRhythms() {
+        val patterns = PatternLibrary.forKind(PracticeKind.STRUMMING)
+        val waltz = patterns.single { it.id == "strum-waltz-down-up-up" }
+        val island = patterns.single { it.id == "strum-island-basic" }
+
+        assertEquals("3/4", waltz.timeSignature)
+        assertEquals(listOf("D", "·", "U", "·", "U", "·"), waltz.symbols)
+        assertEquals(listOf("D", "·", "D", "U", "·", "U", "D", "U"), island.symbols)
     }
 
     @Test
     fun pickingTrackerCompletesCorrectOpenStringSequence() {
         val pattern = PatternLibrary.forKind(PracticeKind.PICKING)
             .single { it.id == "pick-1-2-3-4" }
+        val feedback = playPickingSequence(pattern, pattern.stringSequence)
+
+        assertTrue(feedback.any { it.patternId == pattern.id && it.correct && it.complete })
+    }
+
+    @Test
+    fun pickingTrackerCompletesEighthNoteFingerRoll() {
+        val pattern = PatternLibrary.forKind(PracticeKind.PICKING)
+            .single { it.id == "pick-4-3-2-3-repeat" }
         val feedback = playPickingSequence(pattern, pattern.stringSequence)
 
         assertTrue(feedback.any { it.patternId == pattern.id && it.correct && it.complete })
@@ -80,6 +114,16 @@ class PatternLibraryTest {
             .single { it.id == "strum-down-beats" }
         val feedback = playPattern(pattern, pattern.eventSlots, List(pattern.eventCount) { 4 })
 
+        assertTrue(feedback.any { it.patternId == pattern.id && it.correct && it.complete })
+    }
+
+    @Test
+    fun strummingTrackerCompletesThreeFourWaltz() {
+        val pattern = PatternLibrary.forKind(PracticeKind.STRUMMING)
+            .single { it.id == "strum-waltz-downbeats" }
+        val feedback = playPattern(pattern, pattern.eventSlots, List(pattern.eventCount) { 4 })
+
+        assertEquals(3, pattern.beatsPerMeasure)
         assertTrue(feedback.any { it.patternId == pattern.id && it.correct && it.complete })
     }
 

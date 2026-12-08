@@ -23,6 +23,7 @@ class PatternGridView(context: Context) : View(context) {
     private var pattern: PracticePattern? = null
     private var progress = 0
     private var failed = false
+    private var activeSlot = -1
     private var stringNames = arrayOf("G", "C", "E", "A")
 
     fun setPattern(
@@ -35,6 +36,7 @@ class PatternGridView(context: Context) : View(context) {
         this.progress = progress.coerceIn(0, pattern.eventCount)
         this.failed = failed
         this.stringNames = stringNames.clone()
+        if (activeSlot !in pattern.symbols.indices) activeSlot = -1
         val count = pattern.symbols.mapIndexed { index, _ ->
             if (index % pattern.subdivisionsPerBeat == 0) {
                 (index / pattern.subdivisionsPerBeat + 1).toString()
@@ -44,7 +46,17 @@ class PatternGridView(context: Context) : View(context) {
                 "+"
             }
         }.joinToString(" ")
-        contentDescription = "${pattern.title}. ${pattern.description}. Count: $count"
+        contentDescription = if (pattern.kind == PracticeKind.PICKING) {
+            "${pattern.title}. ${pattern.description}. Fingers: ${pattern.fingerSequence.joinToString(" ")}. " +
+                "Strings: ${pattern.stringSequence.joinToString(" ")}. Count: $count"
+        } else {
+            "${pattern.title}. ${pattern.description}. Count: $count"
+        }
+        invalidate()
+    }
+
+    fun setActiveSlot(slot: Int) {
+        activeSlot = slot
         invalidate()
     }
 
@@ -72,11 +84,13 @@ class PatternGridView(context: Context) : View(context) {
             val done = eventIndex >= 0 && eventIndex < progress
             val current = eventIndex == progress && eventIndex >= 0 && progress < p.eventCount
             val bad = failed && current
+            val rhythmActive = i == activeSlot
 
             rect.set(left, top, right, top + cellH)
             paint.style = Paint.Style.FILL
             paint.color = when {
                 bad -> Pal.alpha(Pal.RED, 65)
+                rhythmActive -> Pal.alpha(Pal.ACCENT, 100)
                 done -> Pal.alpha(Pal.GREEN, 65)
                 current -> Pal.alpha(Pal.ACCENT, 65)
                 else -> Pal.PANEL2
@@ -84,9 +98,10 @@ class PatternGridView(context: Context) : View(context) {
             canvas.drawRoundRect(rect, min(cellW * 0.15f, 14f), min(cellW * 0.15f, 14f), paint)
 
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = if (current || bad) 3f else 1.5f
+            paint.strokeWidth = if (current || bad || rhythmActive) 3f else 1.5f
             paint.color = when {
                 bad -> Pal.RED
+                rhythmActive -> Pal.ACCENT
                 done -> Pal.GREEN
                 current -> Pal.ACCENT
                 else -> Pal.WOOD_EDGE
@@ -111,21 +126,31 @@ class PatternGridView(context: Context) : View(context) {
             )
 
             val symbol = p.symbols[i]
+            val displaySymbol = if (p.kind == PracticeKind.PICKING && eventIndex >= 0) {
+                p.fingerSequence[eventIndex]
+            } else {
+                symbol
+            }
             text.textSize = symbolSize
-            text.color = if (symbol == "·") Pal.MUTED else Pal.TEXT
+            text.color = if (symbol == "·" && !rhythmActive) Pal.MUTED else Pal.TEXT
             val fm = text.fontMetrics
             val cy = top + cellH * 0.49f
-            canvas.drawText(symbol, (left + right) / 2f, cy - (fm.ascent + fm.descent) / 2f, text)
+            canvas.drawText(displaySymbol, (left + right) / 2f, cy - (fm.ascent + fm.descent) / 2f, text)
 
             if (p.kind == PracticeKind.PICKING) {
-                val stringNo = symbol.toIntOrNull()
+                val stringNo = if (eventIndex in p.stringSequence.indices) {
+                    p.stringSequence[eventIndex]
+                } else {
+                    null
+                }
                 val stringIndex = if (stringNo == null) -1 else 4 - stringNo
                 val noteName = if (stringIndex in 0..3) stringNames[stringIndex] else ""
                 label.textSize = smallSize
                 label.color = if (noteName.isEmpty()) Pal.MUTED else Pal.ACCENT
                 val lfm = label.fontMetrics
+                val stringLabel = if (stringNo == null || noteName.isEmpty()) "" else "$stringNo · $noteName"
                 canvas.drawText(
-                    noteName, (left + right) / 2f,
+                    stringLabel, (left + right) / 2f,
                     top + cellH * 0.82f - (lfm.ascent + lfm.descent) / 2f,
                     label
                 )
