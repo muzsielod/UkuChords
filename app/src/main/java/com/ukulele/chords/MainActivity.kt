@@ -567,9 +567,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         if (ready && !hasMic()) {
             setHint("Microphone is off — tap here to allow it, so I can hear your ukulele.", Pal.MUTED)
         } else if (mode == MODE_PICKING) {
-            setHint("Pluck the open strings one at a time, following the numbers. Keep one note per beat.", Pal.MUTED)
+            setHint("Pluck the open strings in order. Follow the beat numbers and '&' cues for eighth notes.", Pal.MUTED)
         } else {
-            setHint("Follow the D/U pattern at the displayed tempo. I can check stroke timing and count, not physical down/up direction.", Pal.MUTED)
+            setHint("Follow the D/U symbols and beat count. I check stroke timing and count, not physical direction.", Pal.MUTED)
         }
     }
 
@@ -588,10 +588,11 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         }
         patternTitleView.text = p.title
         patternSubView.text = if (p.kind == PracticeKind.PICKING) {
-            "${p.bpm} BPM · Open strings · ${p.description}"
+            "${p.bpm} BPM · ${p.eventCount} notes · Open strings · ${p.description}"
         } else {
-            "${p.bpm} BPM · D = down, U = up · ${p.description}"
+            "${p.bpm} BPM · ${p.eventCount} strokes · D = down, U = up · ${p.description}"
         }
+        patternCard.contentDescription = "Level ${p.level}. ${p.title}. ${p.description}"
         patternView.setPattern(p, patternProgress, patternFailed, stringNames())
         refreshTopText()
         meter.clear()

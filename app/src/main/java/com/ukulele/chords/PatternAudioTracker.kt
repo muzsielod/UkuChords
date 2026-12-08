@@ -95,13 +95,12 @@ class PatternAudioTracker(
                     if (result != null) output.add(result)
                 } else {
                     val p = activePattern
-                    if (p != null && p.kind == PracticeKind.STRUMMING &&
-                        progress > 0 && lastHit > 0L
-                    ) {
+                    if (p != null && progress > 0 && lastHit > 0L && pendingPick == null) {
                         val expected = expectedGapSamples(p, progress)
                         val tolerance = toleranceSamples(expected)
                         if (totalSamples - lastHit > expected + tolerance) {
-                            output.add(fail(p, "A stroke was missed or late. Start again from the first stroke."))
+                            val missed = if (p.kind == PracticeKind.PICKING) "note" else "stroke"
+                            output.add(fail(p, "A $missed was missed or late. Start again from the first $missed."))
                         }
                     }
                 }
@@ -124,7 +123,7 @@ class PatternAudioTracker(
         if (rmsCount >= 8) {
             for (k in 3..8) previousPeak = max(previousPeak, ago(k))
         }
-        val minGap = (0.13 * sampleRate).toLong()
+        val minGap = (0.10 * sampleRate).toLong()
         val onset = rmsCount >= 8 && rms > gate && rms > previousPeak * 1.65 &&
             totalSamples - lastOnset >= minGap
 
@@ -222,7 +221,7 @@ class PatternAudioTracker(
     }
 
     private fun toleranceSamples(expected: Long): Long =
-        max((0.10 * sampleRate).toLong(), (expected * 0.28).toLong())
+        max((0.08 * sampleRate).toLong(), (expected * 0.18).toLong())
 
     private fun acceptHit(at: Long, pickedStringIndex: Int): PatternFeedback? {
         val p = activePattern ?: return null

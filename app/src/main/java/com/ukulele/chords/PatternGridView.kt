@@ -35,6 +35,16 @@ class PatternGridView(context: Context) : View(context) {
         this.progress = progress.coerceIn(0, pattern.eventCount)
         this.failed = failed
         this.stringNames = stringNames.clone()
+        val count = pattern.symbols.mapIndexed { index, _ ->
+            if (index % pattern.subdivisionsPerBeat == 0) {
+                (index / pattern.subdivisionsPerBeat + 1).toString()
+            } else if (pattern.subdivisionsPerBeat == 2) {
+                "&"
+            } else {
+                "+"
+            }
+        }.joinToString(" ")
+        contentDescription = "${pattern.title}. ${pattern.description}. Count: $count"
         invalidate()
     }
 
@@ -83,6 +93,23 @@ class PatternGridView(context: Context) : View(context) {
             }
             canvas.drawRoundRect(rect, min(cellW * 0.15f, 14f), min(cellW * 0.15f, 14f), paint)
 
+            label.textSize = smallSize * 0.72f
+            label.color = Pal.MUTED
+            val subdivision = i % p.subdivisionsPerBeat
+            val beatCount = if (subdivision == 0) {
+                (i / p.subdivisionsPerBeat + 1).toString()
+            } else if (p.subdivisionsPerBeat == 2) {
+                "&"
+            } else {
+                "+"
+            }
+            val countMetrics = label.fontMetrics
+            canvas.drawText(
+                beatCount, (left + right) / 2f,
+                top + cellH * 0.17f - (countMetrics.ascent + countMetrics.descent) / 2f,
+                label
+            )
+
             val symbol = p.symbols[i]
             text.textSize = symbolSize
             text.color = if (symbol == "·") Pal.MUTED else Pal.TEXT
@@ -95,7 +122,7 @@ class PatternGridView(context: Context) : View(context) {
                 val stringIndex = if (stringNo == null) -1 else 4 - stringNo
                 val noteName = if (stringIndex in 0..3) stringNames[stringIndex] else ""
                 label.textSize = smallSize
-                label.color = Pal.MUTED
+                label.color = if (noteName.isEmpty()) Pal.MUTED else Pal.ACCENT
                 val lfm = label.fontMetrics
                 canvas.drawText(
                     noteName, (left + right) / 2f,

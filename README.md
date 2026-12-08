@@ -1,32 +1,66 @@
-# Ukulele Chords (Android)
+# Ukulele Chords
 
-Learn every ukulele chord, easiest first. The app listens through the microphone, and the neck diagram
-turns **green** on strings that sound right and **red** on strings that don't.
+An Android practice app for learning ukulele chords, chord changes, fingerpicking, and strumming. It listens to the instrument through the phone microphone and gives live visual and text feedback. Audio is analyzed on-device.
 
-* ~260 chords (major, minor, 6, 7, maj7, m7, dim, aug, sus, add9, 9, 11, 13 ...), each with its easiest practical fingering
-* Sorted by difficulty (fingers, barres, stretch, position); chords of similar difficulty come in random order,
-  and neighbours never share a root (C -> Am -> F, not C -> C7 -> Cmaj7)
-* Mark chords as learned (remembered), skip with Next, jump anywhere via the Chords list; Settings can filter the list to unlearned chords only
-* Tuning chosen on first start and remembered: standard GCEA, low G, baritone, D tuning, or custom. All chord shapes are recomputed for the tuning
-* **Progressions tab**: 400+ practice progressions of 5-6 chords (every key, major and minor) to train chord changes.
-  Easiest first (chord difficulty + how far the fingers must travel between chords), shuffled inside blocks of similar
-  difficulty. Play the highlighted chord: its tile turns green (and the next chord is highlighted) when it sounds right,
-  red when it doesn't. Tap a tile to jump to it; Restart, Skip chord and Next are below. Finished progressions are
-  remembered, and Settings can limit progressions to chords you marked as learned
+## Features
 
-* **Picking tab**: graded open-string fingerpicking drills (string order and timing), from simple four-note walks to longer rolls. Progress is saved per tuning.
-* **Strumming tab**: graded down/up rhythm patterns, from steady quarter-note downs to syncopated grooves. The microphone checks stroke attacks and timing; D/U direction is visual guidance because a mono phone microphone cannot reliably identify physical stroke direction. Progress is saved per tuning.
-* Screen stays on while the app is open; portrait and landscape layouts
+### Chords
 
-## Build without a PC
-1. Create a GitHub repository and upload everything from this folder (keep the folder structure,
-   including `.github/workflows/build.yml` and `app/debug.keystore`).
-2. Open the **Actions** tab -> **Build APK** -> run it (it also runs on every push).
-3. Download the `Ukulele-Chords-APK` artifact (a zip containing `app-debug.apk`) and install it.
+- Builds a library of practical chord shapes across major, minor, seventh, suspended, diminished, augmented, and extended chord qualities.
+- Ranks shapes from easier to harder using fingering effort, barre use, fret span, and neck position. Similar-difficulty chords are shuffled to keep practice varied.
+- Shows a fretboard diagram and listens for the notes on each string. Correct notes are marked green; incorrect or missing notes are marked red.
+- Mark chords as learned, move between exercises, or jump to any chord from the list. Settings can filter the list to unlearned chords and reshuffle the order.
 
-The APK is always signed with the same committed debug key, so new builds install over old ones. Keep the existing app installed and install the new APK over it; do not uninstall first. The application ID stays `com.ukulele.chords`, the shared-preferences file stays `ukulele`, and the signing key is unchanged, so learned chords, progression progress, tuning, pattern progress, and settings are retained during normal APK updates. Each update must use a higher `versionCode` than the APK already installed.
+### Progressions
 
-## Tuning the detection
-All detection constants are at the top of `ChordAnalyzer.kt`:
-`TP` (how loud a note must be compared with the strongest one; lower = more forgiving),
-`TF` / `TF2` (how strong a wrong note must be before a string is called wrong).
+- Provides hundreds of five- and six-chord progressions in major and minor keys.
+- Orders progressions by chord difficulty and the amount of movement between successive chord shapes, then shuffles within similar-difficulty groups.
+- Highlights the current chord. Play it correctly to advance; tap a chord tile to jump to it, or restart/skip a chord.
+- Marked-complete progressions are remembered. An optional setting limits exercises to progressions made entirely from chords marked learned.
+
+### Fingerpicking
+
+- Nine exercises build from open-string walks and thumb-and-finger patterns to arpeggios and eight-note rolls.
+- Exercises are ordered by level and by increasing note/rhythm complexity within each level. The display shows string numbers, tuning-specific note names, beat counts, and eighth-note “&” counts.
+- The microphone checks that individual open strings are picked in the expected order and at the displayed tempo. A correctly completed pattern is marked complete.
+
+### Strumming
+
+- Six exercises progress from steady downstrokes through down/up rhythms, pauses, island rhythm, and syncopation.
+- D and U indicate the taught downstroke/upstroke; dots indicate rests. The microphone checks attack count and timing against the displayed rhythm and marks a correctly performed pattern complete.
+- A phone’s mono microphone cannot reliably identify physical stroke direction, so the app does not claim to verify whether a stroke was physically down or up.
+
+### Tuning and practice settings
+
+- Choose standard high-G GCEA, low-G GCEA, baritone DGBE, D tuning ADF#B, or enter a custom four-string tuning. Chords and note detection use the selected tuning.
+- Tuning, learned chords, completed progressions and patterns, and settings are remembered on the device. Practice completion is tracked separately for each tuning.
+- The screen stays on while the app is open. Portrait and landscape layouts are supported.
+- Microphone permission is needed for audio feedback. Use a tuned instrument, a quiet room, and place the phone near the ukulele for best results.
+- The Settings menu includes tuning, practice tips, progress reset, chord/progression ordering options, and the relevant learned-item filters.
+
+## Build and install
+
+### Build APK with GitHub Actions
+
+1. Push this repository to GitHub with its folder structure intact, including `.github/workflows/build.yml` and `app/debug.keystore`.
+2. Open **Actions** → **Build APK** → **Run workflow**. The workflow also runs on pushes.
+3. Download the `Ukulele-Chords-APK` artifact and install `app-debug.apk` on an Android device.
+
+### Build locally
+
+Install JDK 17, Android SDK platform/build tools 34, and Gradle 8.7, then run:
+
+```sh
+gradle testDebugUnitTest assembleDebug
+```
+
+The APK is signed with the repository’s fixed debug key so subsequent builds can update the installed app without uninstalling it. Keep the application ID (`com.ukulele.chords`), preferences name (`ukulele`), and signing key unchanged to retain local practice progress. Increase `versionCode` in `app/build.gradle.kts` for each installed update.
+
+## Audio detection tuning
+
+Chord recognition thresholds are defined near the top of `app/src/main/java/com/ukulele/chords/ChordAnalyzer.kt`:
+
+- `TP`: minimum expected-note level relative to the strongest detected note; lowering it is more forgiving.
+- `TF` / `TF2`: thresholds for identifying a wrong note on a string.
+
+Pattern timing and open-string recognition are implemented in `PatternAudioTracker.kt`.
