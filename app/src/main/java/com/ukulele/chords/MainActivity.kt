@@ -233,7 +233,11 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         hintView.setTextColor(Pal.TEXT)
         hintView.textSize = 16f
         hintView.gravity = Gravity.CENTER
+        // Keep the feedback area at a constant height so longer error messages
+        // cannot take vertical space away from the fretboard.
         hintView.minLines = 3
+        hintView.maxLines = 3
+        hintView.ellipsize = android.text.TextUtils.TruncateAt.END
         hintView.setOnClickListener { onHintTapped() }
         meter = MeterView(this)
 
