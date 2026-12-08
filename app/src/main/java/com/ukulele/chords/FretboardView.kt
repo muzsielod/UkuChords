@@ -250,15 +250,18 @@ class ChordPainter {
 
 /** The big neck diagram on the Chords tab. */
 class FretboardView(context: Context) : View(context) {
+    private val visibleFretCount = 5
     private var frets = IntArray(4)
     private var fingers = IntArray(4)
+    private var baseFret = 1
     private var names = arrayOf("G", "C", "E", "A")
     private var status = IntArray(4)
     private val painter = ChordPainter()
 
-    fun setChord(frets: IntArray, fingers: IntArray, names: Array<String>) {
+    fun setChord(frets: IntArray, fingers: IntArray, baseFret: Int, names: Array<String>) {
         this.frets = frets.clone()
         this.fingers = fingers.clone()
+        this.baseFret = baseFret
         this.names = names.clone()
         this.status = IntArray(4)
         invalidate()
@@ -270,11 +273,11 @@ class FretboardView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        // Keep the main diagram on a fixed, absolute 1st-to-9th-fret window.
-        // Scaling by each chord's individual fretCount made the neck jump in size between chords.
+        // Keep the original five-fret diagram size for every chord. Only the starting
+        // fret changes for higher-position shapes; the drawing scale stays constant.
         painter.draw(
             canvas, width.toFloat(), height.toFloat(), frets, fingers,
-            1, Chords.MAX_FRET, names, status, false
+            baseFret, visibleFretCount, names, status, false
         )
     }
 }
