@@ -48,6 +48,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private var cards: List<Chord> = emptyList()
     private var order = IntArray(0)
     private var pos = 0
+    private val chordHistory = ArrayList<Int>()
+    private var chordHistoryIndex = -1
     private val learned = HashSet<String>()
 
     // Progressions tab
@@ -79,6 +81,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private lateinit var levelView: TextView
     private lateinit var buttons: LinearLayout
     private lateinit var learnedBtn: Button
+    private lateinit var backBtn: Button
     private lateinit var nextBtn: Button
 
     // Progressions tab views
@@ -250,17 +253,30 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
         learnedBtn = Button(this)
         learnedBtn.setOnClickListener { toggleLearned() }
+        styleButton(learnedBtn, Pal.PANEL2, 12f, 34)
+        learnedBtn.setPadding(dp(8), 0, dp(8), 0)
+        val learnedLp = FrameLayout.LayoutParams(WRAP, dp(36), Gravity.TOP or Gravity.START)
+        learnedLp.leftMargin = dp(8)
+        learnedLp.topMargin = dp(8)
+        boardCard.addView(learnedBtn, learnedLp)
+
+        backBtn = Button(this)
+        backBtn.text = "\u2190  Back"
+        styleButton(backBtn, Pal.PANEL2, 16f, 52)
+        backBtn.setOnClickListener { goPrevious() }
+
         nextBtn = Button(this)
         nextBtn.text = "Next  \u2192"
-        styleButton(nextBtn, Pal.ACCENT, 18f, 56)
+        styleButton(nextBtn, Pal.ACCENT, 16f, 52)
         nextBtn.setOnClickListener { goNext() }
+
         buttons = LinearLayout(this)
         buttons.orientation = LinearLayout.HORIZONTAL
         val lp1 = LinearLayout.LayoutParams(0, WRAP, 1f)
         lp1.rightMargin = dp(6)
         val lp2 = LinearLayout.LayoutParams(0, WRAP, 1f)
         lp2.leftMargin = dp(6)
-        buttons.addView(learnedBtn, lp1)
+        buttons.addView(backBtn, lp1)
         buttons.addView(nextBtn, lp2)
 
         // Progressions tab
@@ -367,7 +383,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private fun styleLearnedButton() {
         val l = cards.isNotEmpty() && isLearned(current())
         learnedBtn.text = if (l) "\u2713  Learned" else "Mark as learned"
-        styleButton(learnedBtn, if (l) 0xFF1E9E57.toInt() else Pal.PANEL2, 17f, 56)
+        styleButton(learnedBtn, if (l) 0xFF1E9E57.toInt() else Pal.PANEL2, 12f, 34)
+        learnedBtn.setPadding(dp(8), 0, dp(8), 0)
     }
 
     private fun switchMode(m: Int) {
@@ -409,6 +426,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         cards = Chords.build(tuning)
         order = Chords.buildOrder(cards, rnd)
         pos = firstUnlearned()
+        resetChordHistory()
         progs = Progressions.build(cards)
         progOrder = Progressions.buildOrder(progs, rnd)
         progPos = firstProg()
@@ -447,6 +465,32 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         return 0
     }
 
+    private fun resetChordHistory() {
+        chordHistory.clear()
+        if (order.isNotEmpty()) chordHistory.add(pos)
+        chordHistoryIndex = if (chordHistory.isEmpty()) -1 else 0
+        updateChordNavigationButtons()
+    }
+
+    private fun recordChordPosition(position: Int) {
+        while (chordHistory.size > chordHistoryIndex + 1) {
+            chordHistory.removeAt(chordHistory.lastIndex)
+        }
+        if (chordHistoryIndex >= 0 && chordHistory[chordHistoryIndex] == position) {
+            updateChordNavigationButtons()
+            return
+        }
+        chordHistory.add(position)
+        chordHistoryIndex = chordHistory.lastIndex
+        updateChordNavigationButtons()
+    }
+
+    private fun updateChordNavigationButtons() {
+        val canGoBack = chordHistoryIndex > 0
+        backBtn.isEnabled = canGoBack
+        backBtn.alpha = if (canGoBack) 1f else 0.45f
+    }
+
     private fun stringNames(): Array<String> = Array(4) { Notes.name(tuning[it]) }
 
     private fun showCurrent() {
@@ -458,6 +502,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         subView.text = sub
         levelView.text = "LEVEL " + c.level + "  \u00B7  " + Chords.levelName(c.level).uppercase()
         styleLearnedButton()
+        updateChordNavigationButtons()
         if (mode == MODE_CHORDS) {
             refreshTopText()
             meter.clear()
@@ -474,13 +519,29 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         styleLearnedButton()
     }
 
+    private fun goPrevious() {
+        if (chordHistoryIndex <= 0) return
+        chordHistoryIndex--
+        pos = chordHistory[chordHistoryIndex]
+        showCurrent()
+    }
+
     private fun goNext() {
+        // If the player went Back, first move forward through the visited chord history.
+        if (chordHistoryIndex < chordHistory.lastIndex) {
+            chordHistoryIndex++
+            pos = chordHistory[chordHistoryIndex]
+            showCurrent()
+            return
+        }
+
         val n = order.size
         var p = pos
         for (step in 1..n) {
             p = (p + 1) % n
             if (!isLearned(cards[order[p]])) {
                 pos = p
+                recordChordPosition(pos)
                 showCurrent()
                 return
             }
@@ -779,6 +840,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         } else {
             order = Chords.buildOrder(cards, rnd)
             pos = firstUnlearned()
+            resetChordHistory()
             showCurrent()
         }
     }
@@ -822,6 +884,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                     learned.removeAll { it.startsWith(prefix) }
                     saveLearned()
                     pos = firstUnlearned()
+                    resetChordHistory()
                     showCurrent()
                 }
             }
@@ -859,6 +922,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             .setItems(labels) { _, which ->
                 val p = order.indexOf(which)
                 pos = if (p < 0) 0 else p
+                recordChordPosition(pos)
                 showCurrent()
             }
             .setNegativeButton("Close", null)
