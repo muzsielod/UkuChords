@@ -250,6 +250,10 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         titleView.maxLines = 1
         titleView.ellipsize = android.text.TextUtils.TruncateAt.END
         subView = smallText(14f, Pal.MUTED, false)
+        subView.includeFontPadding = false
+        subView.isSingleLine = true
+        subView.maxLines = 1
+        subView.ellipsize = android.text.TextUtils.TruncateAt.END
         levelView = smallText(13f, Pal.ACCENT, true)
         header = LinearLayout(this)
         header.orientation = LinearLayout.VERTICAL
@@ -523,10 +527,10 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
     private fun showCurrent() {
         val c = current()
-        board.setChord(c.frets, c.fingers, stringNames())
+        board.setChord(c.frets, c.fingers, c.baseFret, stringNames())
         titleView.text = c.title
         var sub = c.longName
-        if (c.aliases.isNotEmpty()) sub += "\nalso: " + c.aliases.joinToString(", ")
+        if (c.aliases.isNotEmpty()) sub += " / also: " + c.aliases.joinToString(", ")
         subView.text = sub
         levelView.text = "LEVEL " + c.level + "  \u00B7  " + Chords.levelName(c.level).uppercase()
         styleLearnedButton()
