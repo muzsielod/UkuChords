@@ -67,3 +67,18 @@ Chord recognition thresholds are defined near the top of `app/src/main/java/com/
 - `TF` / `TF2`: thresholds for identifying a wrong note on a string.
 
 Pattern timing and open-string recognition are implemented in `PatternAudioTracker.kt`.
+
+
+## Disclaimer
+
+**Development status and validation.** Ukulele Chords is an evolving practice app. Chord generation, fingering-difficulty estimates, progression ordering, pitch detection, fingerpicking and strumming recognition, timing checks, and live feedback depend on the Android device, microphone, audio processing, background noise, room acoustics, instrument condition, playing technique, and tempo. Results may be incomplete, delayed, or inaccurate. Successful builds and automated tests do not validate every device, instrument, tuning, or playing style.
+
+**Practice and instrument safety.** Use the app as a practice aid, not as a definitive assessment of musical performance or a substitute for careful listening and qualified instruction. Check tuning and instrument information independently when needed. Do not force strings or tune an instrument beyond its safe range.
+
+**No warranty or liability.** This software is provided “AS IS”, without warranties or guarantees of any kind. To the fullest extent permitted by applicable law, the author and contributors disclaim responsibility and liability for loss or damage arising from its installation, use, inaccurate detection, failure, or inability to operate, including damage to phones, microphones, instruments, strings, audio equipment, data, or other products. Nothing in this notice excludes liability that cannot lawfully be excluded.
+
+**Reuse and licensing.** Original project-authored source code and materials are licensed under **GNU GPL-2.0-or-later**; see `LICENSE`. Third-party dependencies and files carrying their own license or attribution notices remain under their respective terms. Preserve all required copyright and attribution notices.
+ 
+## License
+
+Original project-authored source code and materials are licensed under **GNU GPL-2.0-or-later**; see `LICENSE`. Third-party dependencies and files carrying their own license or attribution notices remain under their respective terms.
