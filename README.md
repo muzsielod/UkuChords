@@ -78,7 +78,7 @@ Pattern timing and open-string recognition are implemented in `PatternAudioTrack
 **No warranty or liability.** This software is provided “AS IS”, without warranties or guarantees of any kind. To the fullest extent permitted by applicable law, the author and contributors disclaim responsibility and liability for loss or damage arising from its installation, use, inaccurate detection, failure, or inability to operate, including damage to phones, microphones, instruments, strings, audio equipment, data, or other products. Nothing in this notice excludes liability that cannot lawfully be excluded.
 
 **Reuse and licensing.** Original project-authored source code and materials are licensed under **GNU GPL-2.0-or-later**; see `LICENSE`. Third-party dependencies and files carrying their own license or attribution notices remain under their respective terms. Preserve all required copyright and attribution notices.
- 
+
 ## License
 
 Original project-authored source code and materials are licensed under **GNU GPL-2.0-or-later**; see `LICENSE`. Third-party dependencies and files carrying their own license or attribution notices remain under their respective terms.
