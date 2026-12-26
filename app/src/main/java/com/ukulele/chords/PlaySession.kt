@@ -10,8 +10,10 @@ enum class PlayDifficulty(val label: String, val startSeconds: Double, val minim
     EXPERT("Expert", 2.4, 1.0, 0.18)
 }
 
+data class PlayTarget(val title: String, val midi: Int? = null, val chord: Chord? = null)
+
 data class PlaySnapshot(
-    val target: Chord?,
+    val target: PlayTarget?,
     val progress: Double,
     val score: Int,
     val streak: Int,
@@ -23,20 +25,24 @@ data class PlaySnapshot(
     val finished: Boolean
 )
 
-/**
- * Time-based state machine for the Play lane. UI animation can call tick() with elapsed
- * seconds; microphone recognition calls submit() with the detected chord title.
- * It deliberately has no Android dependencies and is straightforward to unit test.
- */
+/** Time-based game engine; UI advances it with tick() and submits microphone detections. */
 class PlaySession(
     private val cards: List<Chord>,
     selectedTitles: Set<String>,
     private val randomSequence: Boolean,
     private val difficulty: PlayDifficulty,
+    private val noteMode: Boolean = false,
+    tuning: IntArray = Tunings.PRESETS[0].midi,
     seed: Long = System.nanoTime()
 ) {
     private val random = Random(seed)
     private val pool = cards.filter { selectedTitles.isEmpty() || selectedTitles.contains(it.title) }
+    private val noteTargets: List<PlayTarget> = if (!noteMode) emptyList() else {
+        val notes = sortedSetOf<Int>()
+        for (open in tuning) for (fret in 0..5) notes.add(open + fret)
+        notes.map { PlayTarget(Notes.withOctave(it), it, null) }
+    }
+    private val targetCount = if (noteMode) noteTargets.size else pool.size
     private var targetIndex = 0
     private var elapsed = 0.0
     private var score = 0
@@ -45,29 +51,29 @@ class PlaySession(
     private var attempts = 0
     private var hits = 0
     private var finished = false
-    private var order = makeOrder()
+    private val order = makeOrder()
 
     private fun makeOrder(): List<Int> {
-        if (pool.isEmpty()) return emptyList()
-        val indexes = pool.indices.toMutableList()
-        if (randomSequence) {
-            // Avoid immediate repeats where possible.
-            val shuffled = ArrayList<Int>(indexes.size)
-            var previous = -1
-            while (indexes.isNotEmpty()) {
-                val candidates = indexes.filter { it != previous }
-                val next = (if (candidates.isEmpty()) indexes else candidates)[random.nextInt(if (candidates.isEmpty()) indexes.size else candidates.size)]
-                indexes.remove(next)
-                shuffled.add(next)
-                previous = next
-            }
-            return shuffled
+        val indexes = (0 until targetCount).toMutableList()
+        if (!randomSequence) return indexes
+        val shuffled = ArrayList<Int>(indexes.size)
+        var previous = -1
+        while (indexes.isNotEmpty()) {
+            val candidates = indexes.filter { it != previous }
+            val source = if (candidates.isEmpty()) indexes else candidates
+            val next = source[random.nextInt(source.size)]
+            indexes.remove(next)
+            shuffled.add(next)
+            previous = next
         }
-        if (randomSequence) java.util.Collections.shuffle(indexes, random)
-        return indexes
+        return shuffled
     }
 
-    private fun target(): Chord? = if (finished || pool.isEmpty() || targetIndex >= order.size) null else pool[order[targetIndex]]
+    private fun target(): PlayTarget? {
+        if (finished || targetIndex >= order.size) return null
+        val index = order[targetIndex]
+        return if (noteMode) noteTargets[index] else pool[index].let { PlayTarget(it.title, null, it) }
+    }
 
     private fun speed(): Double = (difficulty.startSeconds - hits * difficulty.rampPerHit)
         .coerceAtLeast(difficulty.minimumSeconds)
@@ -85,33 +91,49 @@ class PlaySession(
         if (elapsed >= speed()) {
             attempts++
             streak = 0
-            targetIndex++
-            elapsed = 0.0
-            if (targetIndex >= order.size) finished = true
+            advance()
             return true
         }
         return false
     }
 
-    /** A recognised chord only counts when it matches the active target. */
     fun submit(chordTitle: String): Boolean {
-        if (finished) return false
+        if (noteMode || finished) return false
         val current = target() ?: return false
         attempts++
-        if (current.title != chordTitle) {
+        if (current.chord?.title != chordTitle) {
             streak = 0
             return false
         }
+        return acceptHit()
+    }
+
+    fun submitNote(midi: Int): Boolean {
+        if (!noteMode || finished) return false
+        val current = target() ?: return false
+        attempts++
+        if (current.midi != midi) {
+            streak = 0
+            return false
+        }
+        return acceptHit()
+    }
+
+    private fun acceptHit(): Boolean {
         hits++
         streak++
         bestStreak = maxOf(bestStreak, streak)
         val timeLeft = (1.0 - elapsed / speed()).coerceIn(0.0, 1.0)
         score += 100 + (streak.coerceAtMost(20) * 5) + (timeLeft * 50).toInt()
-        targetIndex++
-        elapsed = 0.0
-        if (targetIndex >= order.size) finished = true
+        advance()
         return true
     }
 
-    fun restart(): PlaySession = PlaySession(cards, pool.map { it.title }.toSet(), randomSequence, difficulty)
+    private fun advance() {
+        targetIndex++
+        elapsed = 0.0
+        if (targetIndex >= order.size) finished = true
+    }
+
+    fun restart(): PlaySession = PlaySession(cards, pool.map { it.title }.toSet(), randomSequence, difficulty, noteMode)
 }
