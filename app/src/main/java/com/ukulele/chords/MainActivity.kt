@@ -1287,6 +1287,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                         stableChordName = candidate
                         showRecognizedChord(candidate)
                     }
+                } else {
+                    pendingChordName = null
+                    pendingChordFrames = 0
                 }
             }
             MODE_PLAY -> {
