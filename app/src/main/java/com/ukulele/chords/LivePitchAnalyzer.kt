@@ -25,7 +25,8 @@ data class PitchFrame(
  * autocorrelation peak; chord recognition uses harmonic-weighted FFT energy so it can
  * distinguish fundamentals from the strong overtones common on small string instruments.
  */
-class LivePitchAnalyzer(private val sampleRate: Int) {
+class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.PRESETS[0].midi) {
+    private val openStrings = tuning.clone()
     private val size = 8192
     private val fft = Fft(size)
     private val re = DoubleArray(size)
@@ -40,7 +41,7 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
         for (i in 0 until size) hann[i] = 0.5 - 0.5 * kotlin.math.cos(2.0 * Math.PI * i / (size - 1))
     }
 
-    fun analyze(input: FloatArray): PitchFrame {
+    fun analyze(input: FloatArray, tunerOnly: Boolean = false): PitchFrame {
         require(input.size == size)
         var mean = 0.0
         for (v in input) mean += v
@@ -93,7 +94,9 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
         // bright pluck has a stronger second harmonic than its fundamental.
         if (bestLag > 0) {
             for (lag in fromLag + 1 until bestLag) {
-                if (correlations[lag] >= best * 0.92) {
+                val localPeak = correlations[lag] >= correlations[lag - 1] &&
+                    correlations[lag] >= correlations[lag + 1]
+                if (localPeak && correlations[lag] >= best * 0.92) {
                     bestLag = lag
                     break
                 }
@@ -117,6 +120,10 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
         fft.transform(re, im)
         for (k in mag.indices) mag[k] = kotlin.math.hypot(re[k], im[k])
 
+        // In tuner mode, anchor octave/harmonic ambiguities to the four selected open
+        // strings. This prevents a strong second harmonic being reported as the wrong octave.
+        if (tunerOnly && frequency > 0.0) frequency = correctToOpenString(frequency)
+
         val midi = if (frequency in 70.0..1200.0) {
             (69.0 + 12.0 * (kotlin.math.ln(frequency / 440.0) / kotlin.math.ln(2.0))).let { kotlin.math.round(it).toInt() }
         } else null
@@ -125,6 +132,32 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
         } else 0
         val (chord, confidence) = identifyChord()
         return PitchFrame(midi, frequency, cents, rms, chord, confidence)
+    }
+
+    private fun correctToOpenString(measured: Double): Double {
+        var corrected = measured
+        var bestOffset = 75.0
+        val ln2 = kotlin.math.ln(2.0)
+        for (openMidi in openStrings) {
+            val fundamental = Notes.freq(openMidi)
+            for (harmonic in 1..4) {
+                val high = fundamental * harmonic
+                val highOffset = abs(1200.0 * kotlin.math.ln(measured / high) / ln2)
+                if (highOffset < bestOffset) {
+                    bestOffset = highOffset
+                    corrected = measured / harmonic
+                }
+                if (harmonic > 1) {
+                    val low = fundamental / harmonic
+                    val lowOffset = abs(1200.0 * kotlin.math.ln(measured / low) / ln2)
+                    if (lowOffset < bestOffset) {
+                        bestOffset = lowOffset
+                        corrected = measured * harmonic
+                    }
+                }
+            }
+        }
+        return corrected
     }
 
     private fun identifyChord(): Pair<String?, Double> {
