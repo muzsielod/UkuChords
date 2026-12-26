@@ -48,5 +48,8 @@ class RunnerLaneView(context: Context) : View(context) {
         val rect = RectF(x - boxW / 2f, centerY - boxH / 2f, x + boxW / 2f, centerY + boxH / 2f)
         canvas.drawRoundRect(rect, dp(10f), dp(10f), targetPaint)
         canvas.drawText(target, x, centerY + textPaint.textSize * 0.34f, textPaint)
+        labelPaint.textSize = dp(10f)
+        labelPaint.color = 0xFF9BA8B7.toInt()
+        canvas.drawText("PLAY THIS TARGET BEFORE IT REACHES FINISH", width / 2f, height - dp(2f), labelPaint)
     }
 }
