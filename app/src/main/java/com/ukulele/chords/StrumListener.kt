@@ -131,6 +131,8 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
                         val feedback = patternAudio.feed(buf, n)
                         for (item in feedback) post { cb.onPatternFeedback(item) }
                         lvl = patternAudio.level
+                    } else if (pitchMode) {
+                        lvl = 0f
                     } else {
                         v = t.feed(buf, n)
                         lvl = t.level
