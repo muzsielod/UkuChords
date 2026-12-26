@@ -25,6 +25,17 @@ class LivePitchAnalyzerTest {
     }
 
     @Test
+    fun recognizesAlternateInversionAndLowGVoicings() {
+        // C major with a different voicing/inversion.
+        assertChord("C", intArrayOf(5, 4, 3, 3))
+
+        val lowG = intArrayOf(55, 60, 64, 69)
+        assertChord("C", intArrayOf(0, 0, 0, 3), lowG)
+        assertChord("G", intArrayOf(0, 2, 3, 2), lowG)
+        assertChord("Dm", intArrayOf(2, 2, 1, 0), lowG)
+    }
+
+    @Test
     fun recognizesChordWithUnequalStringLevelsAndStrongUpperHarmonics() {
         val frame = analyzeVoicing(
             intArrayOf(0, 0, 0, 3),
@@ -57,8 +68,12 @@ class LivePitchAnalyzerTest {
         assertNull(frame.chordName)
     }
 
-    private fun assertChord(expected: String, frets: IntArray) {
-        val frame = analyzeVoicing(frets)
+    private fun assertChord(
+        expected: String,
+        frets: IntArray,
+        tuningForFixture: IntArray = tuning
+    ) {
+        val frame = analyzeVoicing(frets, tuningForFixture = tuningForFixture)
         println("CHORD_FIXTURE expected=$expected actual=${frame.chordName} confidence=${frame.chordConfidence} frets=${frets.joinToString()}")
         assertTrue("Expected $expected for fingering ${frets.joinToString()}, got ${frame.chordName} (confidence=${frame.chordConfidence})", expected == frame.chordName)
         assertTrue("Confidence should be meaningful for $expected", frame.chordConfidence >= 0.38)
@@ -67,16 +82,18 @@ class LivePitchAnalyzerTest {
     private fun analyzeVoicing(
         frets: IntArray,
         gains: DoubleArray = doubleArrayOf(1.0, 1.0, 1.0, 1.0),
-        harmonics: DoubleArray = doubleArrayOf(1.0, 0.34, 0.16, 0.08)
+        harmonics: DoubleArray = doubleArrayOf(1.0, 0.34, 0.16, 0.08),
+        tuningForFixture: IntArray = tuning
     ): PitchFrame {
-        val notes = frets.indices.map { Notes.freq(tuning[it] + frets[it]) }
-        return analyzeNotes(notes, gains, harmonics)
+        val notes = frets.indices.map { Notes.freq(tuningForFixture[it] + frets[it]) }
+        return analyzeNotes(notes, gains, harmonics, tuningForFixture)
     }
 
     private fun analyzeNotes(
         frequencies: List<Double>,
         gains: DoubleArray,
-        harmonics: DoubleArray = doubleArrayOf(1.0, 0.34, 0.16, 0.08)
+        harmonics: DoubleArray = doubleArrayOf(1.0, 0.34, 0.16, 0.08),
+        analyzerTuning: IntArray = tuning
     ): PitchFrame {
         require(gains.size == frequencies.size)
         val samples = FloatArray(8192)
@@ -91,6 +108,6 @@ class LivePitchAnalyzerTest {
             }
             samples[i] = value.toFloat()
         }
-        return LivePitchAnalyzer(sampleRate, tuning).analyze(samples)
+        return LivePitchAnalyzer(sampleRate, analyzerTuning).analyze(samples)
     }
 }
