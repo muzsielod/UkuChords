@@ -264,6 +264,73 @@ class FretboardView(context: Context) : View(context) {
         invalidate()
     }
 
+    /**
+     * Draw the detected pitches at their possible physical string/fret positions.
+     * Each detected MIDI note is assigned to at most one string. The assignment
+     * prefers a compact fret span, which resolves common octave/inversion ambiguity
+     * and correctly places a full barre when all four notes share one fret.
+     */
+    fun setDetectedNotes(notes: List<Int>, tuning: IntArray, names: Array<String>): Boolean {
+        if (tuning.size != 4 || notes.isEmpty()) return false
+        val uniqueNotes = notes.distinct()
+        val options = Array(4) { string ->
+            uniqueNotes.mapNotNull { note ->
+                val fret = note - tuning[string]
+                if (fret in 0..12) Pair(note, fret) else null
+            }
+        }
+        var bestAssignment = arrayOfNulls<Pair<Int, Int>>(4)
+        var bestCount = -1
+        var bestSpan = Int.MAX_VALUE
+        var bestTotal = Int.MAX_VALUE
+        val current = arrayOfNulls<Pair<Int, Int>>(4)
+
+        fun search(string: Int, used: MutableSet<Int>, count: Int) {
+            if (string == 4) {
+                val fretted = current.filterNotNull().map { it.second }.filter { it > 0 }
+                val span = if (fretted.isEmpty()) 0 else fretted.maxOrNull()!! - fretted.minOrNull()!!
+                val total = fretted.sum()
+                if (count > bestCount ||
+                    (count == bestCount && span < bestSpan) ||
+                    (count == bestCount && span == bestSpan && total < bestTotal)) {
+                    bestCount = count
+                    bestSpan = span
+                    bestTotal = total
+                    bestAssignment = current.clone()
+                }
+                return
+            }
+            current[string] = null
+            search(string + 1, used, count)
+            for (option in options[string]) {
+                if (option.first in used) continue
+                current[string] = option
+                used.add(option.first)
+                search(string + 1, used, count + 1)
+                used.remove(option.first)
+            }
+            current[string] = null
+        }
+        search(0, HashSet(), 0)
+        if (bestCount < 3) return false
+
+        val mappedFrets = IntArray(4) { bestAssignment[it]?.second ?: 0 }
+        val actualFrets = mappedFrets.filter { it > 0 }
+        val base = if (actualFrets.isNotEmpty() &&
+            actualFrets.maxOrNull()!! - actualFrets.minOrNull()!! <= 4) {
+            actualFrets.minOrNull()!!.coerceAtLeast(1)
+        } else 1
+        this.frets = mappedFrets
+        this.fingers = IntArray(4)
+        this.baseFret = base
+        this.names = names.clone()
+        this.status = IntArray(4)
+        contentDescription = "Detected notes: " + bestAssignment.filterNotNull()
+            .joinToString(", ") { Notes.withOctave(it.first) }
+        invalidate()
+        return true
+    }
+
     fun setStatus(s: IntArray) {
         status = s.clone()
         invalidate()
