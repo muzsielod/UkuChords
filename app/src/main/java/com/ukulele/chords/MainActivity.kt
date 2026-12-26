@@ -15,6 +15,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -197,6 +198,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     }
 
     override fun onPause() {
+        stopPlayClock()
         stopMetronome()
         stopListening()
         super.onPause()
@@ -1201,9 +1203,107 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         setHint(feedback.message, if (feedback.correct) Pal.GREEN else Pal.RED)
     }
 
+    override fun onPitchUpdate(frame: PitchFrame) {
+        if (!isToolMode()) return
+        when (mode) {
+            MODE_TUNER -> {
+                val midi = frame.midi
+                toolReadout.text = if (midi == null) "Play one string\\n\\nListening…" else {
+                    val cents = if (frame.cents > 0) "+${frame.cents}" else frame.cents.toString()
+                    "${Notes.withOctave(midi)}\\n${"%.1f".format(frame.frequencyHz)} Hz\\n${cents} cents"
+                }
+                toolReadout.setTextColor(if (kotlin.math.abs(frame.cents) <= 5) Pal.GREEN else Pal.ACCENT)
+            }
+            MODE_RECOGNIZER -> {
+                toolReadout.text = frame.chordName?.let { "Detected chord\\n$it\\nConfidence ${(frame.chordConfidence * 100).toInt()}%" } ?: "Strum all four strings\\n\\nListening for a chord…"
+            }
+            MODE_PLAY -> {
+                val name = frame.chordName
+                if (name == null) playLastFrameChord = null
+                else if (name != playLastFrameChord && frame.chordConfidence >= 0.52) {
+                    playLastFrameChord = name
+                    val game = playSession
+                    if (game != null && game.submit(name)) updatePlayDisplay("✓  $name — correct!")
+                }
+            }
+        }
+    }
+
     override fun onListenError(message: String) {
         listener = null
         setHint(message, Pal.RED)
+    }
+
+    private fun showToolMode() {
+        stopMetronome()
+        when (mode) {
+            MODE_TUNER -> {
+                toolTitle.text = "Tuner"
+                toolSubtitle.text = "Play one string at a time · any supported tuning"
+                toolReadout.text = "Play a string\\n\\nListening…"
+                toolActions.visibility = View.GONE
+            }
+            MODE_RECOGNIZER -> {
+                toolTitle.text = "Chord recognizer"
+                toolSubtitle.text = "Strum all four strings together"
+                toolReadout.text = "Waiting for a chord…"
+                toolActions.visibility = View.GONE
+            }
+            MODE_PLAY -> {
+                toolTitle.text = "Chord runner"
+                toolSubtitle.text = "Play each target before it reaches the finish line"
+                toolActions.visibility = View.VISIBLE
+                updatePlayDisplay("Press Start game to begin")
+            }
+        }
+    }
+
+    private val playClock = object : Runnable {
+        override fun run() {
+            if (mode != MODE_PLAY) return
+            val now = SystemClock.elapsedRealtime()
+            val delta = ((now - playTickAt).coerceAtLeast(0L)) / 1000.0
+            playTickAt = now
+            val game = playSession ?: return
+            val missed = game.tick(delta)
+            updatePlayDisplay(if (missed) "Missed — keep going!" else null)
+            if (!game.snapshot().finished) toolReadout.postDelayed(this, 50L)
+            else updatePlayDisplay("Run complete!")
+        }
+    }
+
+    private fun stopPlayClock() { toolReadout.removeCallbacks(playClock) }
+
+    private fun startPlayGame() {
+        if (cards.isEmpty()) return
+        stopPlayClock()
+        playSession = PlaySession(cards, playSelected, playRandom, PlayDifficulty.BEGINNER)
+        playLastFrameChord = null
+        playTickAt = SystemClock.elapsedRealtime()
+        updatePlayDisplay("Go!")
+        toolReadout.post(playClock)
+    }
+
+    private fun updatePlayDisplay(message: String?) {
+        val game = playSession
+        if (game == null) { toolReadout.text = message ?: "Press Start game"; return }
+        val s = game.snapshot()
+        if (s.finished) stopPlayClock()
+        val extra = message?.let { "\\n$it" } ?: ""
+        toolReadout.text = "TARGET\\n${s.target?.title ?: "—"}\\n\\nScore  ${s.score}     Streak  ${s.streak}\\nAccuracy  ${s.accuracy}%     Best  ${s.bestStreak}$extra"
+        toolProgress.progress = (s.progress * 100).toInt()
+        if (s.finished) toolReadout.text = "RUN COMPLETE\\nScore  ${s.score}\\nAccuracy  ${s.accuracy}%\\nBest streak  ${s.bestStreak}"
+    }
+
+    private fun choosePlayChords() {
+        if (cards.isEmpty()) return
+        val labels = cards.map { it.title + " · " + it.longName }.toTypedArray()
+        val checked = BooleanArray(cards.size) { playSelected.contains(cards[it].title) }
+        AlertDialog.Builder(this).setTitle("Choose practice chords")
+            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                if (isChecked) playSelected.add(cards[which].title) else playSelected.remove(cards[which].title)
+            }
+            .setPositiveButton("Done", null).setNegativeButton("Cancel", null).show()
     }
 
     // ------------------------------------------------------------------ microphone
