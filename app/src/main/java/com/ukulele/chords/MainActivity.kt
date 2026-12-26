@@ -1286,16 +1286,18 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                         pendingChordFrames = 1
                     }
                     if (pendingChordFrames >= 3) {
-                        stableChordName = candidate
-                        toolReadout.text = if (notesText.isEmpty()) candidate else "$candidate\nNotes: $notesText"
-                        toolReadout.setTextColor(Pal.ACCENT)
-                        if (stableChordName == candidate) {
+                        if (stableChordName != candidate) {
+                            stableChordName = candidate
                             val chord = cards.firstOrNull { it.title == candidate || it.aliases.contains(candidate) }
-                            if (chord != null && toolChordBoard.visibility != View.VISIBLE) {
+                            if (chord != null) {
                                 toolChordBoard.setChord(chord.frets, chord.fingers, chord.baseFret, stringNames())
                                 toolChordBoard.visibility = View.VISIBLE
+                            } else {
+                                toolChordBoard.visibility = View.GONE
                             }
                         }
+                        toolReadout.text = if (notesText.isEmpty()) candidate else "$candidate\nNotes: $notesText"
+                        toolReadout.setTextColor(Pal.ACCENT)
                     } else if (notesText.isNotEmpty()) {
                         toolReadout.text = "Listening…\nNotes: $notesText"
                         toolReadout.setTextColor(Pal.TEXT)
