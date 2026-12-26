@@ -13,7 +13,8 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
         fun onLevel(level: Float)
         fun onVerdict(v: Verdict)
         fun onListenError(message: String)
-        fun onPatternFeedback(feedback: PatternFeedback) {}\n        fun onPitchUpdate(frame: PitchFrame) {}
+        fun onPatternFeedback(feedback: PatternFeedback) {}
+        fun onPitchUpdate(frame: PitchFrame) {}
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -22,7 +23,8 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
     @Volatile private var tracker: StrumTracker? = null
     @Volatile private var patternTracker: PatternAudioTracker? = null
     @Volatile private var currentFrets = IntArray(4)
-    @Volatile private var currentPattern: PracticePattern? = null\n    @Volatile private var pitchMode = false
+    @Volatile private var currentPattern: PracticePattern? = null
+    @Volatile private var pitchMode = false
     private var thread: Thread? = null
 
     fun setChord(frets: IntArray) {
@@ -36,7 +38,9 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
         patternTracker?.setPattern(pattern)
     }
 
-    fun setPitchMode(enabled: Boolean) { pitchMode = enabled }\n\n    fun start() {
+    fun setPitchMode(enabled: Boolean) { pitchMode = enabled }
+
+    fun start() {
         if (running) return
         running = true
         cancelled = false
