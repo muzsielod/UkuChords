@@ -31,7 +31,7 @@ class LivePitchAnalyzerTest {
             gains = doubleArrayOf(0.18, 1.0, 0.42, 0.72),
             harmonics = doubleArrayOf(1.0, 0.72, 0.38, 0.22)
         )
-        assertEquals("C", frame.chordName)
+        assertTrue("Unequal-level C voicing returned ${frame.chordName} (confidence=${frame.chordConfidence})", frame.chordName == "C")
     }
 
     @Test
@@ -59,7 +59,7 @@ class LivePitchAnalyzerTest {
 
     private fun assertChord(expected: String, frets: IntArray) {
         val frame = analyzeVoicing(frets)
-        assertEquals("Expected $expected for fingering ${frets.joinToString()}; confidence=${frame.chordConfidence}", expected, frame.chordName)
+        assertTrue("Expected $expected for fingering ${frets.joinToString()}, got ${frame.chordName} (confidence=${frame.chordConfidence})", expected == frame.chordName)
         assertTrue("Confidence should be meaningful for $expected", frame.chordConfidence >= 0.38)
     }
 
