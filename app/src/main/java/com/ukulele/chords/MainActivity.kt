@@ -123,7 +123,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private lateinit var toolTitle: TextView
     private lateinit var toolSubtitle: TextView
     private lateinit var toolReadout: TextView
-    private lateinit var toolProgress: ProgressBar
+    private lateinit var toolProgress: RunnerLaneView
     private lateinit var toolActions: LinearLayout
     private lateinit var playStartBtn: Button
     private lateinit var playSelectBtn: Button
@@ -340,7 +340,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         toolReadout = smallText(24f, Pal.ACCENT, true)
         toolReadout.minLines = 4
         toolReadout.maxLines = 5
-        toolProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        toolProgress = RunnerLaneView(this)
         toolHeader = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
@@ -353,7 +353,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             setPadding(dp(18), dp(18), dp(18), dp(18))
             background = rounded(Pal.PANEL, 22)
             addView(toolReadout, LinearLayout.LayoutParams(MATCH, 0, 1f))
-            addView(toolProgress, LinearLayout.LayoutParams(MATCH, dp(12)))
+            addView(toolProgress, LinearLayout.LayoutParams(MATCH, dp(76)))
         }
         playSelectBtn = Button(this).apply { text = "Choose chords"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChords() } }
         playRandomBtn = Button(this).apply { text = "Random sequence"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { playRandom = !playRandom; text = if (playRandom) "Random sequence" else "Selected order" } }
@@ -1250,6 +1250,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 toolSubtitle.setOnClickListener(null)
                 toolReadout.text = "Play a string\n\nListening…"
                 toolActions.visibility = View.GONE
+                toolProgress.visibility = View.GONE
             }
             MODE_RECOGNIZER -> {
                 toolTitle.text = "Chord recognizer"
@@ -1257,12 +1258,14 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 toolSubtitle.setOnClickListener(null)
                 toolReadout.text = "Waiting for a chord…"
                 toolActions.visibility = View.GONE
+                toolProgress.visibility = View.GONE
             }
             MODE_PLAY -> {
                 toolTitle.text = "Chord runner"
                 toolSubtitle.text = "${playDifficulty.label} · tap here to change difficulty"
                 toolSubtitle.setOnClickListener { choosePlayDifficulty() }
                 toolActions.visibility = View.VISIBLE
+                toolProgress.visibility = View.VISIBLE
                 updatePlayDisplay("Press Start game to begin")
             }
         }
@@ -1311,7 +1314,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         if (s.finished) stopPlayClock()
         val extra = message?.let { "\n$it" } ?: ""
         toolReadout.text = "TARGET\n${s.target?.title ?: "—"}\n\nScore  ${s.score}     Streak  ${s.streak}\nAccuracy  ${s.accuracy}%     Best  ${s.bestStreak}$extra"
-        toolProgress.progress = (s.progress * 100).toInt()
+        toolProgress.setTarget(s.target?.title ?: "—", s.progress)
         if (s.finished) toolReadout.text = "RUN COMPLETE\nScore  ${s.score}\nAccuracy  ${s.accuracy}%\nBest streak  ${s.bestStreak}"
     }
 
