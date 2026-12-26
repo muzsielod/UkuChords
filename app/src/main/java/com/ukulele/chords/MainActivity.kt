@@ -56,6 +56,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private var mode = MODE_CHORDS
     private var playSession: PlaySession? = null
     private var playSelected = HashSet<String>()
+    private var playLearnedOnly = false
     private var playRandom = true
     private var playNotesMode = false
     private var playDifficulty = PlayDifficulty.BEGINNER
@@ -190,6 +191,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         prefs = getSharedPreferences("ukulele", MODE_PRIVATE)
         mode = prefs.getInt("mode", MODE_CHORDS).coerceIn(MODE_CHORDS, MODE_PLAY)
         progLearnedOnly = prefs.getBoolean("prog_learned_only", false)
+        playLearnedOnly = prefs.getBoolean("play_learned_only", false)
         showUnlearnedOnly = prefs.getBoolean("show_unlearned_only", false)
         buildViews()
         applyLayout()
@@ -377,7 +379,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             addView(toolChordBoard, LinearLayout.LayoutParams(MATCH, dp(188)))
             addView(toolProgress, LinearLayout.LayoutParams(MATCH, dp(82)))
         }
-        playSelectBtn = Button(this).apply { text = "Chord set"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChords() } }
+        playSelectBtn = Button(this).apply { text = if (playLearnedOnly) "Learned" else "Chord set"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChordMode() } }
         playRandomBtn = Button(this).apply { text = "Shuffle"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { playRandom = !playRandom; text = if (playRandom) "Shuffle" else "In order" } }
         playTypeBtn = Button(this).apply { text = "Chords"; styleButton(this, Pal.PANEL2, 12f, 44); setOnClickListener { stopPlayClock(); playSession = null; playNotesMode = !playNotesMode; text = if (playNotesMode) "Notes" else "Chords"; playSelectBtn.visibility = if (playNotesMode) View.GONE else View.VISIBLE; updatePlayDisplay("Press Start. Play the target before it reaches FINISH.") } }
         playStartBtn = Button(this).apply { text = "Start"; styleButton(this, Pal.ACCENT, 13f, 44); setOnClickListener { startPlayGame() } }
@@ -1469,10 +1471,16 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private fun startPlayGame() {
         if (cards.isEmpty()) return
         stopPlayClock()
-        playSession = PlaySession(cards, playSelected, playRandom, playDifficulty, playNotesMode, tuning)
+        val learnedTitles = cards.filter { isLearned(it) }.map { it.title }.toSet()
+        if (!playNotesMode && playLearnedOnly && learnedTitles.isEmpty()) {
+            Toast.makeText(this, "No learned chords yet. Mark chords as learned in the Chords tab first.", Toast.LENGTH_LONG).show()
+            return
+        }
+        playSession = PlaySession(cards, playSelected, playRandom, playDifficulty, playNotesMode, tuning,
+            learnedTitles = learnedTitles, learnedOnly = playLearnedOnly && !playNotesMode)
         if (playSession?.snapshot()?.target == null) {
             playSession = null
-            Toast.makeText(this, "No practice targets are available for this tuning.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "No practice targets are available for this chord set and tuning.", Toast.LENGTH_LONG).show()
             return
         }
         playLastFrameChord = null
@@ -1520,6 +1528,36 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             else -> ""
         }
         return "$timing +${s.lastHitPoints} · x${s.comboMultiplier} combo$milestone"
+    }
+
+    private fun choosePlayChordMode() {
+        val choices = arrayOf("All chords", "Only learned chords", "Choose a specific chord set…")
+        AlertDialog.Builder(this).setTitle("Play targets")
+            .setItems(choices) { _, which ->
+                when (which) {
+                    0 -> {
+                        playLearnedOnly = false
+                        playSelected.clear()
+                        prefs.edit().putBoolean("play_learned_only", false).apply()
+                        playSelectBtn.text = "All chords"
+                    }
+                    1 -> {
+                        playLearnedOnly = true
+                        playSelected.clear()
+                        prefs.edit().putBoolean("play_learned_only", true).apply()
+                        playSelectBtn.text = "Learned"
+                    }
+                    2 -> {
+                        playLearnedOnly = false
+                        prefs.edit().putBoolean("play_learned_only", false).apply()
+                        playSelectBtn.text = "Chord set"
+                        choosePlayChords()
+                    }
+                }
+                stopPlayClock()
+                playSession = null
+                updatePlayDisplay("Play targets updated. Press Start.")
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun choosePlayChords() {
