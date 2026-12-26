@@ -35,10 +35,15 @@ class PlaySession(
     private val difficulty: PlayDifficulty,
     private val noteMode: Boolean = false,
     tuning: IntArray = Tunings.PRESETS[0].midi,
-    seed: Long = System.nanoTime()
+    seed: Long = System.nanoTime(),
+    learnedTitles: Set<String> = emptySet(),
+    learnedOnly: Boolean = false
 ) {
     private val random = Random(seed)
-    private val pool = cards.filter { selectedTitles.isEmpty() || selectedTitles.contains(it.title) }
+    private val pool = cards.filter {
+        (selectedTitles.isEmpty() || selectedTitles.contains(it.title)) &&
+            (!learnedOnly || learnedTitles.contains(it.title))
+    }
     private val openStrings = tuning.clone()
     private val noteTargets: List<PlayTarget> = if (!noteMode) emptyList() else {
         val notes = sortedSetOf<Int>()
@@ -151,5 +156,8 @@ class PlaySession(
         if (targetIndex >= order.size) finished = true
     }
 
-    fun restart(): PlaySession = PlaySession(cards, pool.map { it.title }.toSet(), randomSequence, difficulty, noteMode, openStrings)
+    fun restart(): PlaySession = PlaySession(
+        cards, pool.map { it.title }.toSet(), randomSequence, difficulty, noteMode, openStrings,
+        learnedTitles = pool.map { it.title }.toSet(), learnedOnly = false
+    )
 }
