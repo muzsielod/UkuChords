@@ -95,6 +95,12 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
                 val patternAudio = PatternAudioTracker(tuning, sr)
                 patternAudio.setPattern(currentPattern)
                 patternTracker = patternAudio
+                val pitchSamples = FloatArray(8192)
+                val pitchWindow = FloatArray(8192)
+                var pitchWrite = 0
+                var pitchCount = 0
+                var pitchSinceFrame = 0
+                val pitchAnalyzer = LivePitchAnalyzer(sr)
                 r0.startRecording()
                 val buf = ShortArray(1024)
                 while (running) {
@@ -104,6 +110,20 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
                         break
                     }
                     if (n == 0) continue
+                    if (pitchMode) {
+                        for (i in 0 until n) {
+                            pitchSamples[pitchWrite] = buf[i] / 32768f
+                            pitchWrite = (pitchWrite + 1) % pitchSamples.size
+                            if (pitchCount < pitchSamples.size) pitchCount++
+                            pitchSinceFrame++
+                        }
+                        if (pitchCount == pitchSamples.size && pitchSinceFrame >= 4096) {
+                            pitchSinceFrame = 0
+                            for (i in pitchWindow.indices) pitchWindow[i] = pitchSamples[(pitchWrite + i) % pitchSamples.size]
+                            val frame = pitchAnalyzer.analyze(pitchWindow)
+                            post { cb.onPitchUpdate(frame) }
+                        }
+                    }
                     val selectedPattern = currentPattern
                     var v: Verdict? = null
                     val lvl: Float
