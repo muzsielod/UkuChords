@@ -556,6 +556,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         detach(boardCard); detach(progCard); detach(patternCard); detach(toolPanel)
         detach(learnedBar); detach(hintView); detach(meter); detach(buttons); detach(progButtons); detach(toolActions)
         root.removeAllViews()
+        listBtn.visibility = if (toolMode) View.GONE else View.VISIBLE
+        hintView.visibility = if (toolMode) View.GONE else View.VISIBLE
+        meter.visibility = if (toolMode) View.GONE else View.VISIBLE
         titleView.textSize = if (land) 38f else 44f
         progTitleView.textSize = if (land) 24f else 28f
         patternTitleView.textSize = if (land) 24f else 30f
@@ -1263,6 +1266,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
     private fun showToolMode() {
         stopMetronome()
+        progressView.text = if (mode == MODE_PLAY) "Practice game" else ""
         when (mode) {
             MODE_TUNER -> {
                 toolTitle.text = "Tuner"
