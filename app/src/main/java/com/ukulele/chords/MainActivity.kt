@@ -910,8 +910,12 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             l.setPattern(currentPattern())
         } else {
             l.setPattern(null)
-            if (isToolMode()) l.setPitchMode(true) else {
+            if (isToolMode()) {
+                l.setPitchMode(true)
+                l.setTunerMode(mode == MODE_TUNER)
+            } else {
                 l.setPitchMode(false)
+                l.setTunerMode(false)
                 if (cards.isNotEmpty()) l.setChord(expectedFrets())
             }
         }
@@ -1482,6 +1486,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             l.setPattern(currentPattern())
         } else if (isToolMode()) {
             l.setPitchMode(true)
+            l.setTunerMode(mode == MODE_TUNER)
         } else {
             l.setChord(expectedFrets())
         }
