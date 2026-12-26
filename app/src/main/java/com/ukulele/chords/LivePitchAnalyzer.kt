@@ -194,8 +194,13 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
             val requiredEnergy = required.sumOf { pcEnergy[it] }
             val foreignEnergy = pcEnergy.indices.filter { it !in required && it !in optional }.sumOf { pcEnergy[it] }
             val score = requiredEnergy / total - 0.55 * foreignEnergy / total
-            if (required.all { pcEnergy[it] >= total * 0.035 } && score > bestScore) {
-                bestScore = score
+            // An extension must have real spectral support, not a tiny leakage bin.
+            // A light complexity penalty makes a simpler chord win when an added
+            // 7th/9th/13th is only weakly suggested by the spectrum.
+            val supported = required.all { pcEnergy[it] >= total * 0.06 }
+            val adjustedScore = score - quality.complexity * 0.012
+            if (supported && adjustedScore > bestScore) {
+                bestScore = adjustedScore
                 bestName = Chords.ROOTS[root] + quality.symbol
             }
         }
