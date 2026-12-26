@@ -305,7 +305,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             isHorizontalScrollBarEnabled = false
             isFillViewport = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(tabsRow, HorizontalScrollView.LayoutParams(WRAP, WRAP))
+            addView(tabsRow, FrameLayout.LayoutParams(WRAP, WRAP))
         }
         toolsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
