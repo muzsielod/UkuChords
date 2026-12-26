@@ -1277,19 +1277,36 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 toolReadout.setTextColor(if (cents != null && kotlin.math.abs(cents) <= 5) Pal.GREEN else Pal.ACCENT)
             }
             MODE_RECOGNIZER -> {
+                val notesText = frame.detectedNotes
+                    .joinToString("  ") { Notes.withOctave(it) }
                 val candidate = frame.chordName
                 if (candidate != null && frame.chordConfidence >= 0.40) {
                     if (candidate == pendingChordName) pendingChordFrames++ else {
                         pendingChordName = candidate
                         pendingChordFrames = 1
                     }
-                    if (pendingChordFrames >= 3 && stableChordName != candidate) {
+                    if (pendingChordFrames >= 3) {
                         stableChordName = candidate
-                        showRecognizedChord(candidate)
+                        toolReadout.text = if (notesText.isEmpty()) candidate else "$candidate\nNotes: $notesText"
+                        toolReadout.setTextColor(Pal.ACCENT)
+                        if (stableChordName == candidate) {
+                            val chord = cards.firstOrNull { it.title == candidate || it.aliases.contains(candidate) }
+                            if (chord != null && toolChordBoard.visibility != View.VISIBLE) {
+                                toolChordBoard.setChord(chord.frets, chord.fingers, chord.baseFret, stringNames())
+                                toolChordBoard.visibility = View.VISIBLE
+                            }
+                        }
+                    } else if (notesText.isNotEmpty()) {
+                        toolReadout.text = "Listening…\nNotes: $notesText"
+                        toolReadout.setTextColor(Pal.TEXT)
                     }
                 } else {
                     pendingChordName = null
                     pendingChordFrames = 0
+                    stableChordName = null
+                    toolChordBoard.visibility = View.GONE
+                    toolReadout.text = if (notesText.isEmpty()) "Listening for notes…" else "Unmatched notes\n$notesText"
+                    toolReadout.setTextColor(Pal.TEXT)
                 }
             }
             MODE_PLAY -> {
@@ -1367,9 +1384,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             }
             MODE_RECOGNIZER -> {
                 toolTitle.text = "Chord recognizer"
-                toolSubtitle.text = "Strum all four strings together and hold the chord"
+                toolSubtitle.text = "Strum all four strings · notes remain visible for unrecognized voicings"
                 toolSubtitle.setOnClickListener(null)
-                toolReadout.text = "Waiting for a chord…"
+                toolReadout.text = "Waiting for notes…"
                 toolActions.visibility = View.GONE
                 stableChordName = null
                 pendingChordName = null
