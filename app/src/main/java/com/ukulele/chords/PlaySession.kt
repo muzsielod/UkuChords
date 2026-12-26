@@ -86,7 +86,7 @@ class PlaySession(
         val accuracy = if (attempts == 0) 100 else (hits * 100.0 / attempts).toInt()
         return PlaySnapshot(target(), (elapsed / speed()).coerceIn(0.0, 1.0), score, streak,
             bestStreak, attempts, hits, accuracy, speed(),
-            (1 + ((streak - 1).coerceAtLeast(0) / 5)).coerceAtMost(5), lastHitPoints, finished)
+            (1 + (streak / 5)).coerceAtMost(5), lastHitPoints, finished)
     }
 
     /** Advance the moving target. Returns true when the current target timed out. */
@@ -138,7 +138,7 @@ class PlaySession(
             else -> 0
         }
         val streakBonus = streak.coerceAtMost(20) * 5
-        val multiplier = (1 + ((streak - 1).coerceAtLeast(0) / 5)).coerceAtMost(5)
+        val multiplier = (1 + (streak / 5)).coerceAtMost(5)
         lastHitPoints = (100 + speedBonus + streakBonus) * multiplier
         score += lastHitPoints
         advance()
