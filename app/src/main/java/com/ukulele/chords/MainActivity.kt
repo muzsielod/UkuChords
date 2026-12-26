@@ -25,6 +25,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -514,6 +515,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private fun isPatternMode(): Boolean =
         mode == MODE_PICKING || mode == MODE_STRUMMING
 
+    private fun isToolMode(): Boolean = mode == MODE_TUNER || mode == MODE_RECOGNIZER || mode == MODE_PLAY
+
     /**
      * Portrait: tabs, header, big card, feedback and buttons stacked.
      * Landscape: the card (neck diagram / chord tiles) on the left, everything else on the right.
@@ -522,20 +525,23 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         val land = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         val pm = mode == MODE_PROGS
         val patternMode = isPatternMode()
+        val toolMode = isToolMode()
         val hdr = when {
+            toolMode -> toolHeader
             pm -> progHeader
             patternMode -> patternHeader
             else -> header
         }
         val card = when {
+            toolMode -> toolPanel
             pm -> progCard
             patternMode -> patternCard
             else -> boardCard
         }
-        val btns = if (pm || patternMode) progButtons else buttons
-        detach(tabsRow); detach(topBar); detach(header); detach(progHeader); detach(patternHeader)
-        detach(boardCard); detach(progCard); detach(patternCard)
-        detach(learnedBar); detach(hintView); detach(meter); detach(buttons); detach(progButtons)
+        val btns = when { toolMode -> toolActions; pm || patternMode -> progButtons; else -> buttons }
+        detach(tabsRow); detach(toolsRow); detach(topBar); detach(header); detach(progHeader); detach(patternHeader); detach(toolHeader)
+        detach(boardCard); detach(progCard); detach(patternCard); detach(toolPanel)
+        detach(learnedBar); detach(hintView); detach(meter); detach(buttons); detach(progButtons); detach(toolActions)
         root.removeAllViews()
         titleView.textSize = if (land) 38f else 44f
         progTitleView.textSize = if (land) 24f else 28f
@@ -553,6 +559,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         if (!land) {
             root.orientation = LinearLayout.VERTICAL
             root.addView(tabsRow, LinearLayout.LayoutParams(MATCH, WRAP))
+            val tr = LinearLayout.LayoutParams(MATCH, WRAP); tr.topMargin = dp(4)
+            root.addView(toolsRow, tr)
             val tb = LinearLayout.LayoutParams(MATCH, WRAP)
             tb.topMargin = dp(8)
             root.addView(topBar, tb)
@@ -578,6 +586,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             val side = LinearLayout(this)
             side.orientation = LinearLayout.VERTICAL
             side.addView(tabsRow, LinearLayout.LayoutParams(MATCH, WRAP))
+            side.addView(toolsRow, LinearLayout.LayoutParams(MATCH, WRAP))
             val tb = LinearLayout.LayoutParams(MATCH, WRAP)
             tb.topMargin = dp(6)
             side.addView(topBar, tb)
@@ -614,6 +623,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private fun switchMode(m: Int) {
         if (m == mode) return
         stopMetronome()
+        if (mode == MODE_PLAY) stopPlayClock()
         mode = m
         prefs.edit().putInt("mode", m).apply()
         if (mode == MODE_PROGS && progs.isNotEmpty() && progLearnedOnly && !progVisible(curProg())) progPos = firstProg()
@@ -626,6 +636,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         when (mode) {
             MODE_PROGS -> showProgression(false)
             MODE_PICKING, MODE_STRUMMING -> showPattern(true)
+            MODE_TUNER, MODE_RECOGNIZER, MODE_PLAY -> showToolMode()
             else -> showCurrent()
         }
     }
@@ -860,7 +871,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             l.setPattern(currentPattern())
         } else {
             l.setPattern(null)
-            if (cards.isNotEmpty()) l.setChord(expectedFrets())
+            if (isToolMode()) l.setPitchMode(true) else if (cards.isNotEmpty()) l.setChord(expectedFrets())
         }
     }
 
@@ -1166,7 +1177,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     }
 
     override fun onVerdict(v: Verdict) {
-        if (isPatternMode() || cards.isEmpty()) return
+        if (isPatternMode() || isToolMode() || cards.isEmpty()) return
         // a verdict can arrive just after the chord on screen changed: ignore it if it was for another chord
         if (!v.frets.contentEquals(expectedFrets())) return
         if (mode == MODE_PROGS) progVerdict(v) else chordVerdict(v)
@@ -1212,6 +1223,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             when (mode) {
                 MODE_PROGS -> setProgHint(null)
                 MODE_PICKING, MODE_STRUMMING -> setPatternHintIdle()
+                MODE_TUNER, MODE_RECOGNIZER, MODE_PLAY -> showToolMode()
                 else -> setHintIdle()
             }
             if (!micAsked) askMic()
@@ -1223,6 +1235,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         val l = StrumListener(tuning, this)
         if (isPatternMode()) {
             l.setPattern(currentPattern())
+        } else if (isToolMode()) {
+            l.setPitchMode(true)
         } else {
             l.setChord(expectedFrets())
         }
