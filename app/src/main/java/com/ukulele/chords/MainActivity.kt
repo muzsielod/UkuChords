@@ -131,6 +131,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private var stableChordName: String? = null
     private var pendingChordName: String? = null
     private var pendingChordFrames = 0
+    private var stableDetectedNotes: List<Int> = emptyList()
+    private var pendingDetectedNotes: List<Int> = emptyList()
+    private var pendingDetectedFrames = 0
     private var pendingTunerMidi: Int? = null
     private var pendingTunerFrames = 0
     private var stableTunerMidi: Int? = null
@@ -1277,38 +1280,45 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 toolReadout.setTextColor(if (cents != null && kotlin.math.abs(cents) <= 5) Pal.GREEN else Pal.ACCENT)
             }
             MODE_RECOGNIZER -> {
-                val notesText = frame.detectedNotes
-                    .joinToString("  ") { Notes.withOctave(it) }
-                val candidate = frame.chordName
-                if (candidate != null && frame.chordConfidence >= 0.40) {
+                // Stabilize the complete note set independently of chord matching.
+                // Only redraw after the same set appears in several consecutive frames;
+                // never replace the board with transient FFT guesses on every callback.
+                val notes = frame.detectedNotes.distinct().sorted()
+                var notesChanged = false
+                if (notes.isNotEmpty() && frame.rms >= 0.003) {
+                    if (notes == pendingDetectedNotes) pendingDetectedFrames++ else {
+                        pendingDetectedNotes = notes
+                        pendingDetectedFrames = 1
+                    }
+                    if (pendingDetectedFrames >= 3 && notes != stableDetectedNotes) {
+                        stableDetectedNotes = notes
+                        notesChanged = true
+                    }
+                } else {
+                    pendingDetectedFrames = 0
+                }
+
+                val candidate = frame.chordName?.takeIf { frame.chordConfidence >= 0.40 }
+                if (candidate != null) {
                     if (candidate == pendingChordName) pendingChordFrames++ else {
                         pendingChordName = candidate
                         pendingChordFrames = 1
                     }
                     if (pendingChordFrames >= 3) {
-                        if (stableChordName != candidate) {
-                            stableChordName = candidate
-                            val chord = cards.firstOrNull { it.title == candidate || it.aliases.contains(candidate) }
-                            if (chord != null) {
-                                toolChordBoard.setChord(chord.frets, chord.fingers, chord.baseFret, stringNames())
-                                toolChordBoard.visibility = View.VISIBLE
-                            } else {
-                                toolChordBoard.visibility = View.GONE
-                            }
-                        }
-                        toolReadout.text = if (notesText.isEmpty()) candidate else "$candidate\nNotes: $notesText"
-                        toolReadout.setTextColor(Pal.ACCENT)
-                    } else if (notesText.isNotEmpty()) {
-                        toolReadout.text = "Listening…\nNotes: $notesText"
-                        toolReadout.setTextColor(Pal.TEXT)
+                        stableChordName = candidate
+                        showRecognizedChord(candidate, stableDetectedNotes)
                     }
                 } else {
                     pendingChordName = null
                     pendingChordFrames = 0
-                    stableChordName = null
-                    toolChordBoard.visibility = View.GONE
-                    toolReadout.text = if (notesText.isEmpty()) "Listening for notes…" else "Unmatched notes\n$notesText"
-                    toolReadout.setTextColor(Pal.TEXT)
+                    if (stableChordName != null && notesChanged) {
+                        // Same chord name can have different voicings (e.g. Em7 at
+                        // the 7th fret versus an open-position Em7 shape). Prefer the
+                        // actual detected string pitches when they can be placed.
+                        showRecognizedChord(stableChordName!!, stableDetectedNotes)
+                    } else if (stableChordName == null && notesChanged) {
+                        showDetectedNotes(stableDetectedNotes)
+                    }
                 }
             }
             MODE_PLAY -> {
@@ -1337,16 +1347,29 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         }
     }
 
-    private fun showRecognizedChord(name: String) {
+    private fun showRecognizedChord(name: String, notes: List<Int>) {
         toolReadout.text = name
         toolReadout.setTextColor(Pal.ACCENT)
-        val chord = cards.firstOrNull { it.title == name || it.aliases.contains(name) }
-        if (chord != null) {
-            toolChordBoard.setChord(chord.frets, chord.fingers, chord.baseFret, stringNames())
-            toolChordBoard.visibility = View.VISIBLE
-        } else {
-            toolChordBoard.visibility = View.GONE
+        // If the detected pitches map cleanly to the four strings, draw that
+        // physical voicing instead of a generic library fingering. This prevents
+        // e.g. a 7th-fret Em7 barre from being drawn as a 2nd-fret Em7 shape.
+        val mapped = toolChordBoard.setDetectedNotes(notes, tuning, stringNames())
+        if (!mapped) {
+            val chord = cards.firstOrNull { it.title == name || it.aliases.contains(name) }
+            if (chord != null) {
+                toolChordBoard.setChord(chord.frets, chord.fingers, chord.baseFret, stringNames())
+            }
         }
+        toolChordBoard.visibility = View.VISIBLE
+    }
+
+    private fun showDetectedNotes(notes: List<Int>) {
+        if (notes.isEmpty()) return
+        val noteNames = notes.joinToString("  ") { Notes.withOctave(it) }
+        toolReadout.text = "Detected notes\n$noteNames"
+        toolReadout.setTextColor(Pal.TEXT)
+        toolChordBoard.setDetectedNotes(notes, tuning, stringNames())
+        toolChordBoard.visibility = View.VISIBLE
     }
 
     override fun onListenError(message: String) {
@@ -1393,6 +1416,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 stableChordName = null
                 pendingChordName = null
                 pendingChordFrames = 0
+                stableDetectedNotes = emptyList()
+                pendingDetectedNotes = emptyList()
+                pendingDetectedFrames = 0
             }
             MODE_PLAY -> {
                 toolTitle.text = "Play"
