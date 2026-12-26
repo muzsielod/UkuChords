@@ -56,6 +56,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private var playSession: PlaySession? = null
     private var playSelected = HashSet<String>()
     private var playRandom = true
+    private var playDifficulty = PlayDifficulty.BEGINNER
     private var playLastFrameChord: String? = null
     private var playTickAt = 0L
     private var showUnlearnedOnly = false
@@ -641,6 +642,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             MODE_TUNER, MODE_RECOGNIZER, MODE_PLAY -> showToolMode()
             else -> showCurrent()
         }
+        syncListener()
     }
 
     // ------------------------------------------------------------------ pattern state
@@ -838,6 +840,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         showCurrent()
         showProgression(true)
         if (isPatternMode()) showPattern(true)
+        if (isToolMode()) showToolMode()
     }
 
     private fun refreshTopText() {
@@ -873,7 +876,10 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             l.setPattern(currentPattern())
         } else {
             l.setPattern(null)
-            if (isToolMode()) l.setPitchMode(true) else if (cards.isNotEmpty()) l.setChord(expectedFrets())
+            if (isToolMode()) l.setPitchMode(true) else {
+                l.setPitchMode(false)
+                if (cards.isNotEmpty()) l.setChord(expectedFrets())
+            }
         }
     }
 
@@ -1240,18 +1246,21 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             MODE_TUNER -> {
                 toolTitle.text = "Tuner"
                 toolSubtitle.text = "Play one string at a time · any supported tuning"
+                toolSubtitle.setOnClickListener(null)
                 toolReadout.text = "Play a string\\n\\nListening…"
                 toolActions.visibility = View.GONE
             }
             MODE_RECOGNIZER -> {
                 toolTitle.text = "Chord recognizer"
                 toolSubtitle.text = "Strum all four strings together"
+                toolSubtitle.setOnClickListener(null)
                 toolReadout.text = "Waiting for a chord…"
                 toolActions.visibility = View.GONE
             }
             MODE_PLAY -> {
                 toolTitle.text = "Chord runner"
-                toolSubtitle.text = "Play each target before it reaches the finish line"
+                toolSubtitle.text = "${playDifficulty.label} · tap here to change difficulty"
+                toolSubtitle.setOnClickListener { choosePlayDifficulty() }
                 toolActions.visibility = View.VISIBLE
                 updatePlayDisplay("Press Start game to begin")
             }
@@ -1274,10 +1283,20 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
     private fun stopPlayClock() { toolReadout.removeCallbacks(playClock) }
 
+    private fun choosePlayDifficulty() {
+        val levels = PlayDifficulty.values()
+        AlertDialog.Builder(this).setTitle("Game difficulty")
+            .setSingleChoiceItems(levels.map { it.label }.toTypedArray(), levels.indexOf(playDifficulty)) { dialog, which ->
+                playDifficulty = levels[which]
+                toolSubtitle.text = "${playDifficulty.label} · tap here to change difficulty"
+                dialog.dismiss()
+            }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun startPlayGame() {
         if (cards.isEmpty()) return
         stopPlayClock()
-        playSession = PlaySession(cards, playSelected, playRandom, PlayDifficulty.BEGINNER)
+        playSession = PlaySession(cards, playSelected, playRandom, playDifficulty)
         playLastFrameChord = null
         playTickAt = SystemClock.elapsedRealtime()
         updatePlayDisplay("Go!")
