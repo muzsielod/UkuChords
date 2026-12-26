@@ -873,6 +873,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private fun syncListener() {
         val l = listener ?: return
         if (isPatternMode()) {
+            l.setPitchMode(false)
             l.setPattern(currentPattern())
         } else {
             l.setPattern(null)
