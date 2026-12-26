@@ -1286,7 +1286,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 toolProgress.visibility = View.GONE
             }
             MODE_PLAY -> {
-                toolTitle.text = "Chord runner"
+                toolTitle.text = "Play"
                 toolSubtitle.text = "${playDifficulty.label} · tap here to change difficulty"
                 toolSubtitle.setOnClickListener { choosePlayDifficulty() }
                 toolActions.visibility = View.VISIBLE
