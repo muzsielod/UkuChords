@@ -1286,20 +1286,25 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 }
             }
             MODE_PLAY -> {
+                if (playSession == null) return
                 if (playNotesMode) {
                     val midi = frame.midi
                     val token = midi?.let { "note:$it" }
                     if (token == null) playLastFrameChord = null
                     else if (token != playLastFrameChord && kotlin.math.abs(frame.cents) <= 35) {
                         playLastFrameChord = token
+                        val target = playSession?.snapshot()?.target?.title
                         if (playSession?.submitNote(midi) == true) updatePlayDisplay("Correct — ${Notes.withOctave(midi)}!")
+                        else if (target != null) updatePlayDisplay("Heard ${Notes.withOctave(midi)} — target is $target.")
                     }
                 } else {
                     val name = frame.chordName
                     if (name == null) playLastFrameChord = null
                     else if (name != playLastFrameChord && frame.chordConfidence >= 0.52) {
                         playLastFrameChord = name
+                        val target = playSession?.snapshot()?.target?.title
                         if (playSession?.submit(name) == true) updatePlayDisplay("Correct — $name!")
+                        else if (target != null) updatePlayDisplay("Heard $name — target is $target.")
                     }
                 }
             }
