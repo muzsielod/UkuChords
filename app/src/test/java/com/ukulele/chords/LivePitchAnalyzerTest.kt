@@ -1,6 +1,5 @@
 package com.ukulele.chords
 
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -74,7 +73,6 @@ class LivePitchAnalyzerTest {
         tuningForFixture: IntArray = tuning
     ) {
         val frame = analyzeVoicing(frets, tuningForFixture = tuningForFixture)
-        println("CHORD_FIXTURE expected=$expected actual=${frame.chordName} confidence=${frame.chordConfidence} frets=${frets.joinToString()}")
         assertTrue("Expected $expected for fingering ${frets.joinToString()}, got ${frame.chordName} (confidence=${frame.chordConfidence})", expected == frame.chordName)
         assertTrue("Confidence should be meaningful for $expected", frame.chordConfidence >= 0.38)
     }
