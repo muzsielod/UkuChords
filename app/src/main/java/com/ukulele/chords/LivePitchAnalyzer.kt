@@ -183,6 +183,7 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
             for (b in max(1, bin - 1)..min(maxBin, bin + 1)) peak = max(peak, mag[b])
             pcEnergy[midi % 12] += peak
         }
+        if (openStrings[0] == 55) println("LOW_G_PC_ENERGY=" + pcEnergy.mapIndexed { pc, value -> Chords.ROOTS[pc] + ":" + "%.4f".format(value) }.joinToString(","))
         val total = pcEnergy.sum()
         if (total <= 1e-9) return Pair(null, 0.0)
         val topPcs = pcEnergy.indices.sortedByDescending { pcEnergy[it] }.take(5)
