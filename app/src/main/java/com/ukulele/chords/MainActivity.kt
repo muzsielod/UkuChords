@@ -1342,10 +1342,12 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         toolGauge.visibility = View.GONE
         toolChordBoard.visibility = View.GONE
         toolProgress.visibility = View.GONE
-        // FretboardView switches to a horizontal neck when its bounds are wide.
-        // Give Recognizer the same tall portrait canvas used by the Chords learner.
+        // In Recognizer, let the fretboard occupy all remaining panel height,
+        // just as the Chords learner's board fills its card. The portrait-sized
+        // area also keeps FretboardView in its upright drawing mode.
         (toolChordBoard.layoutParams as LinearLayout.LayoutParams).also {
-            it.height = if (mode == MODE_RECOGNIZER) dp(300) else dp(188)
+            it.height = if (mode == MODE_RECOGNIZER) 0 else dp(188)
+            it.weight = if (mode == MODE_RECOGNIZER) 1f else 0f
             toolChordBoard.layoutParams = it
         }
         when (mode) {
