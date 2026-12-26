@@ -35,18 +35,20 @@ An Android practice app for learning ukulele chords, chord changes, fingerpickin
 
 ### Tuner
 
-- Displays the nearest musical note, measured frequency, and cents offset while a single ukulele string rings.
+- Displays the nearest musical note, measured frequency, and cents offset while a single ukulele string rings, with a large visual needle showing flat, sharp, and in-tune positions.
+- Uses normalized autocorrelation peak selection and short-term note/cents smoothing to reduce unstable readings and common octave errors.
 - Works with the selected tuning, including the low-G and baritone ranges. Pitch analysis runs locally from the microphone.
 
 ### Chord recognizer
 
 - Listens for a four-string strum and estimates the chord name from the detected harmonic spectrum.
-- Shows a confidence estimate; room noise, muted strings, strong overtones, and overlapping notes can affect recognition.
+- Holds the leading chord candidate until a different candidate is stable across several analysis frames, reducing rapid flicker.
+- Shows the matching chord fingering diagram using the same ukulele fretboard layout as the Chords learner. Room noise, muted strings, strong overtones, and overlapping notes can still affect recognition.
 
 ### Play — chord runner
 
-- A timed practice game sends individual-note or chord targets toward a finish line. Pluck the displayed note or strum the target chord before its time expires.
-- Correct chords earn points; streaks, best streak, accuracy, and missed targets are tracked during the run.
+- A timed practice game sends individual-note or chord targets toward a clearly marked finish line. The screen tells you exactly what to play; for chord rounds, it also shows the chord fingering diagram. Pluck the displayed note or form and strum the target chord before it reaches the finish.
+- Correct targets earn points; streaks, best streak, accuracy, and missed targets are tracked during the run. The lane explains that the moving target must be played before it reaches FINISH.
 - Choose a subset of chords from the app's chord library, or practise the full library. Use a fixed selected order or a shuffled sequence.
 - Five difficulty levels change the starting time window and how quickly targets accelerate.
 
@@ -54,6 +56,7 @@ An Android practice app for learning ukulele chords, chord changes, fingerpickin
 
 - Choose standard high-G GCEA, low-G GCEA, baritone DGBE, D tuning ADF#B, or enter a custom four-string tuning. Chords and note detection use the selected tuning.
 - Tuning, learned chords, completed progressions and patterns, and settings are remembered on the device. Practice completion is tracked separately for each tuning.
+- All seven tabs share one horizontal, side-scrollable row, keeping navigation compact on narrow screens. The selected tab is brought into view automatically.
 - The screen stays on while the app is open. Portrait and landscape layouts are supported.
 - Microphone permission is needed for audio feedback. Use a tuned instrument, a quiet room, and place the phone near the ukulele for best results.
 - The Settings menu includes tuning, practice tips, progress reset, chord/progression ordering options, and the relevant learned-item filters.
