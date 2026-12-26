@@ -359,7 +359,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         }
         playSelectBtn = Button(this).apply { text = "Choose chords"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChords() } }
         playRandomBtn = Button(this).apply { text = "Random sequence"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { playRandom = !playRandom; text = if (playRandom) "Random sequence" else "Selected order" } }
-        playTypeBtn = Button(this).apply { text = "Chords"; styleButton(this, Pal.PANEL2, 12f, 44); setOnClickListener { playNotesMode = !playNotesMode; text = if (playNotesMode) "Notes" else "Chords"; playSelectBtn.visibility = if (playNotesMode) View.GONE else View.VISIBLE } }
+        playTypeBtn = Button(this).apply { text = "Chords"; styleButton(this, Pal.PANEL2, 12f, 44); setOnClickListener { stopPlayClock(); playSession = null; playNotesMode = !playNotesMode; text = if (playNotesMode) "Notes" else "Chords"; playSelectBtn.visibility = if (playNotesMode) View.GONE else View.VISIBLE; updatePlayDisplay("Press Start to begin a new run") } }
         playStartBtn = Button(this).apply { text = "Start"; styleButton(this, Pal.ACCENT, 13f, 44); setOnClickListener { startPlayGame() } }
         toolActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -841,6 +841,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     /** (Re)creates both lists and fresh random orders for the current tuning. */
     private fun rebuildAll() {
         cards = Chords.build(tuning)
+        playSelected.retainAll(cards.map { it.title }.toSet())
         order = Chords.buildOrder(cards, rnd)
         pos = firstUnlearned()
         resetChordHistory()
@@ -1322,6 +1323,11 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         if (cards.isEmpty()) return
         stopPlayClock()
         playSession = PlaySession(cards, playSelected, playRandom, playDifficulty, playNotesMode, tuning)
+        if (playSession?.snapshot()?.target == null) {
+            playSession = null
+            Toast.makeText(this, "No practice targets are available for this tuning.", Toast.LENGTH_LONG).show()
+            return
+        }
         playLastFrameChord = null
         playTickAt = SystemClock.elapsedRealtime()
         updatePlayDisplay("Go!")
