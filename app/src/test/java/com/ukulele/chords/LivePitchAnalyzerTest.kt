@@ -52,6 +52,15 @@ class LivePitchAnalyzerTest {
     }
 
     @Test
+    fun exposesIndividualNotesEvenWhenNoChordTemplateIsNeeded() {
+        val played = listOf(Notes.freq(60), Notes.freq(62), Notes.freq(65), Notes.freq(68))
+        val frame = analyzeNotes(played, doubleArrayOf(1.0, 0.9, 0.85, 0.8))
+        assertTrue("Detected notes should not be empty", frame.detectedNotes.isNotEmpty())
+        for (midi in listOf(60, 62, 65, 68)) {
+            assertTrue("Expected note $midi in ${frame.detectedNotes}", midi in frame.detectedNotes)
+        }
+    }
+    @Test
     fun rejectsSilence() {
         val frame = LivePitchAnalyzer(sampleRate, tuning).analyze(FloatArray(8192))
         assertNull(frame.chordName)
