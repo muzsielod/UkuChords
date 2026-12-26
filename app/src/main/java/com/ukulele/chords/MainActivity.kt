@@ -294,7 +294,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         tabRecognizer = Button(this).apply { text = "Recognize"; setOnClickListener { switchMode(MODE_RECOGNIZER) } }
         tabPlay = Button(this).apply { text = "Play"; setOnClickListener { switchMode(MODE_PLAY) } }
         tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val tabButtons = listOf(tabChords, tabProgs, tabPicking, tabStrumming, tabTuner, tabRecognizer, tabPlay)
+        val tabButtons = listOf(tabChords, tabTuner, tabProgs, tabPicking, tabStrumming, tabRecognizer, tabPlay)
         for ((i, tab) in tabButtons.withIndex()) {
             val lp = LinearLayout.LayoutParams(WRAP, WRAP)
             if (i > 0) lp.leftMargin = dp(5)
