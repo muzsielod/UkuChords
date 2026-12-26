@@ -4,6 +4,11 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.view.View
 
 /** Compact result shared by the tuner, chord recognizer and Play mode. */
 data class PitchFrame(
@@ -27,6 +32,7 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
     private val im = DoubleArray(size)
     private val hann = DoubleArray(size)
     private val mag = DoubleArray(size / 2 + 1)
+    private val energyPrefix = DoubleArray(size + 1)
     private val lagMin = (sampleRate / 1000.0).toInt().coerceAtLeast(2)
     private val lagMax = (sampleRate / 100.0).toInt().coerceAtMost(size / 2)
 
@@ -40,11 +46,14 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
         for (v in input) mean += v
         mean /= size
         var energy = 0.0
+        energyPrefix[0] = 0.0
         for (i in 0 until size) {
-            val x = input[i] - mean
-            energy += x * x
-            re[i] = x * hann[i]
+            val centered = input[i] - mean
+            val x = centered * hann[i]
+            energy += centered * centered
+            re[i] = x
             im[i] = 0.0
+            energyPrefix[i + 1] = energyPrefix[i] + x * x
         }
         val rms = sqrt(energy / size)
         if (rms < 0.0025) return PitchFrame(null, 0.0, 0, rms, null, 0.0)
@@ -62,14 +71,26 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
             im[k] = 0.0
         }
         fft.transform(re, im)
+        // Compare normalized correlation, not raw amplitude, to reduce low-frequency bias.
         var bestLag = -1
         var best = 0.0
-        for (lag in lagMin..lagMax) {
-            val v = re[lag]
-            if (v > best) { best = v; bestLag = lag }
+        val fromLag = max(lagMin, sampleRate / 900)
+        val toLag = min(lagMax, sampleRate / 75)
+        for (lag in fromLag..toLag) {
+            val e0 = energyPrefix[size - lag]
+            val e1 = energyPrefix[size] - energyPrefix[lag]
+            if (e0 <= 1e-12 || e1 <= 1e-12) continue
+            val normalized = re[lag] / sqrt(e0 * e1)
+            val prevE0 = energyPrefix[size - lag + 1]
+            val prevE1 = energyPrefix[size] - energyPrefix[lag - 1]
+            val previous = if (prevE0 > 1e-12 && prevE1 > 1e-12) re[lag - 1] / sqrt(prevE0 * prevE1) else -1.0
+            if (normalized >= previous && normalized > best) {
+                best = normalized
+                bestLag = lag
+            }
         }
         var frequency = 0.0
-        if (bestLag > 0) {
+        if (bestLag > 0 && best >= 0.18) {
             val y0 = re[bestLag - 1]
             val y1 = re[bestLag]
             val y2 = re[bestLag + 1]
@@ -130,5 +151,73 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
         val topCoverage = topPcs.take(3).sumOf { pcEnergy[it] } / total
         val confidence = (bestScore * topCoverage).coerceIn(0.0, 1.0)
         return if (confidence >= 0.38) Pair(bestName, confidence) else Pair(null, confidence)
+    }
+}
+
+
+/** Clear cent-offset gauge for the live tuner. */
+class TunerGaugeView(context: Context) : View(context) {
+    private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val needle = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+    private var cents = 0
+    private var active = false
+    private var note = "—"
+    private val bounds = RectF()
+
+    private fun dp(v: Float) = v * resources.displayMetrics.density
+
+    fun setReading(noteName: String?, offsetCents: Int?, hasSignal: Boolean) {
+        note = noteName ?: "—"
+        active = hasSignal && offsetCents != null
+        cents = (offsetCents ?: 0).coerceIn(-50, 50)
+        contentDescription = if (active) "$note, $cents cents" else "Waiting for a clear note"
+        invalidate()
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val cx = width / 2f
+        val cy = height * 0.78f
+        val radius = min(width * 0.39f, height * 0.68f)
+        bounds.set(cx - radius, cy - radius, cx + radius, cy + radius)
+        arc.strokeWidth = dp(12f)
+        arc.color = Pal.PANEL2
+        canvas.drawArc(bounds, 180f, 180f, false, arc)
+        arc.color = Pal.GREEN
+        canvas.drawArc(bounds, 264f, 12f, false, arc)
+        arc.color = Pal.MUTED
+        for (mark in -50..50 step 10) {
+            val angle = Math.toRadians((180 + (mark + 50) * 1.8).toDouble())
+            val inner = radius - dp(if (mark % 20 == 0) 16f else 10f)
+            val outer = radius - dp(2f)
+            canvas.drawLine(
+                cx + kotlin.math.cos(angle).toFloat() * inner,
+                cy + kotlin.math.sin(angle).toFloat() * inner,
+                cx + kotlin.math.cos(angle).toFloat() * outer,
+                cy + kotlin.math.sin(angle).toFloat() * outer,
+                arc
+            )
+        }
+        val angle = Math.toRadians((180 + (cents + 50) * 1.8).toDouble())
+        needle.color = if (!active) Pal.MUTED else if (kotlin.math.abs(cents) <= 5) Pal.GREEN else Pal.ACCENT
+        needle.strokeWidth = dp(3f)
+        val endX = cx + kotlin.math.cos(angle).toFloat() * (radius - dp(20f))
+        val endY = cy + kotlin.math.sin(angle).toFloat() * (radius - dp(20f))
+        canvas.drawLine(cx, cy, endX, endY, needle)
+        needle.style = Paint.Style.FILL
+        canvas.drawCircle(cx, cy, dp(7f), needle)
+        needle.style = Paint.Style.STROKE
+        label.textSize = dp(15f)
+        label.color = Pal.TEXT
+        canvas.drawText(note, cx, dp(26f), label)
+        label.textSize = dp(11f)
+        label.color = Pal.MUTED
+        canvas.drawText("FLAT", cx - radius * 0.72f, cy + dp(22f), label)
+        canvas.drawText("SHARP", cx + radius * 0.72f, cy + dp(22f), label)
+        label.textSize = dp(13f)
+        label.color = if (!active) Pal.MUTED else if (kotlin.math.abs(cents) <= 5) Pal.GREEN else Pal.TEXT
+        val status = if (!active) "Play a single string" else if (kotlin.math.abs(cents) <= 5) "IN TUNE" else (if (cents < 0) "FLAT " else "SHARP ") + kotlin.math.abs(cents) + " cents"
+        canvas.drawText(status, cx, height - dp(4f), label)
     }
 }
