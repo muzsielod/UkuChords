@@ -37,9 +37,10 @@ class PlaySession(
 ) {
     private val random = Random(seed)
     private val pool = cards.filter { selectedTitles.isEmpty() || selectedTitles.contains(it.title) }
+    private val openStrings = tuning.clone()
     private val noteTargets: List<PlayTarget> = if (!noteMode) emptyList() else {
         val notes = sortedSetOf<Int>()
-        for (open in tuning) for (fret in 0..5) notes.add(open + fret)
+        for (open in openStrings) for (fret in 0..5) notes.add(open + fret)
         notes.map { PlayTarget(Notes.withOctave(it), it, null) }
     }
     private val targetCount = if (noteMode) noteTargets.size else pool.size
@@ -135,5 +136,5 @@ class PlaySession(
         if (targetIndex >= order.size) finished = true
     }
 
-    fun restart(): PlaySession = PlaySession(cards, pool.map { it.title }.toSet(), randomSequence, difficulty, noteMode)
+    fun restart(): PlaySession = PlaySession(cards, pool.map { it.title }.toSet(), randomSequence, difficulty, noteMode, openStrings)
 }
