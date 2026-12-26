@@ -1267,8 +1267,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 val note = stableTunerMidi
                 val cents = if (note != null) smoothedTunerCents.toInt().coerceIn(-50, 50) else null
                 toolGauge.setReading(note?.let { Notes.withOctave(it) }, cents, note != null)
+                val shownFrequency = if (note != null) Notes.freq(note) * Math.pow(2.0, (cents ?: 0) / 1200.0) else 0.0
                 toolReadout.text = if (note == null) "Play one string at a time" else
-                    "${Notes.withOctave(note)}   ·   ${"%.1f".format(frame.frequencyHz)} Hz\n${if ((cents ?: 0) > 0) "+" else ""}${cents ?: 0} cents"
+                    "${Notes.withOctave(note)}   ·   ${"%.1f".format(shownFrequency)} Hz\n${if ((cents ?: 0) > 0) "+" else ""}${cents ?: 0} cents"
                 toolReadout.setTextColor(if (cents != null && kotlin.math.abs(cents) <= 5) Pal.GREEN else Pal.ACCENT)
             }
             MODE_RECOGNIZER -> {
