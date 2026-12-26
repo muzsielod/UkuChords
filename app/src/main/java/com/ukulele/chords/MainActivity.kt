@@ -373,9 +373,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             addView(toolChordBoard, LinearLayout.LayoutParams(MATCH, dp(188)))
             addView(toolProgress, LinearLayout.LayoutParams(MATCH, dp(82)))
         }
-        playSelectBtn = Button(this).apply { text = "Choose"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChords() } }
-        playRandomBtn = Button(this).apply { text = "Random"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { playRandom = !playRandom; text = if (playRandom) "Random" else "Order" } }
-        playTypeBtn = Button(this).apply { text = "Chords"; styleButton(this, Pal.PANEL2, 12f, 44); setOnClickListener { stopPlayClock(); playSession = null; playNotesMode = !playNotesMode; text = if (playNotesMode) "Notes" else "Chords"; playSelectBtn.visibility = if (playNotesMode) View.GONE else View.VISIBLE; updatePlayDisplay("Press Start to begin a new run") } }
+        playSelectBtn = Button(this).apply { text = "Chord set"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChords() } }
+        playRandomBtn = Button(this).apply { text = "Shuffle"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { playRandom = !playRandom; text = if (playRandom) "Shuffle" else "In order" } }
+        playTypeBtn = Button(this).apply { text = "Chords"; styleButton(this, Pal.PANEL2, 12f, 44); setOnClickListener { stopPlayClock(); playSession = null; playNotesMode = !playNotesMode; text = if (playNotesMode) "Notes" else "Chords"; playSelectBtn.visibility = if (playNotesMode) View.GONE else View.VISIBLE; updatePlayDisplay("Press Start. Play the target before it reaches FINISH.") } }
         playStartBtn = Button(this).apply { text = "Start"; styleButton(this, Pal.ACCENT, 13f, 44); setOnClickListener { startPlayGame() } }
         toolActions = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1357,13 +1357,13 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             }
             MODE_PLAY -> {
                 toolTitle.text = "Play"
-                toolSubtitle.text = "${playDifficulty.label} · tap to change difficulty"
+                toolSubtitle.text = "${playDifficulty.label} · tap to change · hits speed up targets"
                 toolSubtitle.setOnClickListener { choosePlayDifficulty() }
                 toolActions.visibility = View.VISIBLE
                 playTypeBtn.text = if (playNotesMode) "Notes" else "Chords"
                 playSelectBtn.visibility = if (playNotesMode) View.GONE else View.VISIBLE
                 toolProgress.visibility = View.VISIBLE
-                updatePlayDisplay("Press Start to begin. Play each target before it reaches FINISH.")
+                updatePlayDisplay("Press Start. Play each note or chord before it reaches FINISH. Correct hits make the next target faster.")
             }
         }
         if (ready && !hasMic()) toolReadout.text = "Microphone permission required. Tap here to allow access."
