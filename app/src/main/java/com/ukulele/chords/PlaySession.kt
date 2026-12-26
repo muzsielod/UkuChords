@@ -102,7 +102,8 @@ class PlaySession(
         if (noteMode || finished) return false
         val current = target() ?: return false
         attempts++
-        if (current.chord?.title != chordTitle) {
+        val expected = current.chord
+        if (expected == null || (expected.title != chordTitle && !expected.aliases.contains(chordTitle))) {
             streak = 0
             return false
         }
