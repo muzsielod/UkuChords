@@ -122,9 +122,10 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
 
         // In tuner mode, anchor octave/harmonic ambiguities to the four selected open
         // strings. This prevents a strong second harmonic being reported as the wrong octave.
-        if (tunerOnly && frequency > 0.0) frequency = correctToOpenString(frequency)
+        val anchored = if (tunerOnly && frequency > 0.0) correctToOpenString(frequency) else null
+        if (anchored != null) frequency = anchored.first
 
-        val midi = if (frequency in 70.0..1200.0) {
+        val midi = anchored?.second ?: if (frequency in 70.0..1200.0) {
             (69.0 + 12.0 * (kotlin.math.ln(frequency / 440.0) / kotlin.math.ln(2.0))).let { kotlin.math.round(it).toInt() }
         } else null
         val cents = if (midi != null) {
@@ -134,9 +135,10 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
         return PitchFrame(midi, frequency, cents, rms, chord, confidence)
     }
 
-    private fun correctToOpenString(measured: Double): Double {
+    private fun correctToOpenString(measured: Double): Pair<Double, Int>? {
         var corrected = measured
-        var bestOffset = 75.0
+        var matchedMidi: Int? = null
+        var bestOffset = 180.0
         val ln2 = kotlin.math.ln(2.0)
         for (openMidi in openStrings) {
             val fundamental = Notes.freq(openMidi)
@@ -146,6 +148,7 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
                 if (highOffset < bestOffset) {
                     bestOffset = highOffset
                     corrected = measured / harmonic
+                    matchedMidi = openMidi
                 }
                 if (harmonic > 1) {
                     val low = fundamental / harmonic
@@ -153,11 +156,12 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
                     if (lowOffset < bestOffset) {
                         bestOffset = lowOffset
                         corrected = measured * harmonic
+                        matchedMidi = openMidi
                     }
                 }
             }
         }
-        return corrected
+        return matchedMidi?.let { Pair(corrected, it) }
     }
 
     private fun identifyChord(): Pair<String?, Double> {
