@@ -63,7 +63,7 @@ class PlaySession(
             }
             return shuffled
         }
-        if (randomSequence) indexes.shuffle(random)
+        if (randomSequence) java.util.Collections.shuffle(indexes, random)
         return indexes
     }
 
