@@ -167,7 +167,11 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
     private fun identifyChord(): Pair<String?, Double> {
         val pcEnergy = DoubleArray(12)
         val maxBin = min(mag.lastIndex, (sampleRate * 0.48 / (sampleRate.toDouble() / size)).toInt())
-        for (midi in 40..88) {
+        // Ukulele chord fundamentals are within this practical range for the
+        // supported tunings and first-position voicings. Extending to E6/B5
+        // lets the 3rd harmonic of ordinary A4/E4 strings masquerade as extra
+        // chord tones (e.g. falsely turning F into Fmaj7).
+        for (midi in 40..81) {
             // Score only energy at the candidate note's own fundamental.
             // Adding its harmonic series here makes a single bright string look like
             // a triad (e.g. G4's 3rd harmonic contributes a B pitch class).
