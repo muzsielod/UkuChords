@@ -134,6 +134,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private var stableDetectedNotes: List<Int> = emptyList()
     private var pendingDetectedNotes: List<Int> = emptyList()
     private var pendingDetectedFrames = 0
+    private var pendingNoChordFrames = 0
     private var pendingTunerMidi: Int? = null
     private var pendingTunerFrames = 0
     private var stableTunerMidi: Int? = null
@@ -1300,22 +1301,26 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
                 val candidate = frame.chordName?.takeIf { frame.chordConfidence >= 0.40 }
                 if (candidate != null) {
+                    pendingNoChordFrames = 0
                     if (candidate == pendingChordName) pendingChordFrames++ else {
                         pendingChordName = candidate
                         pendingChordFrames = 1
                     }
                     if (pendingChordFrames >= 3) {
-                        stableChordName = candidate
-                        showRecognizedChord(candidate, stableDetectedNotes)
+                        if (stableChordName != candidate || notesChanged) {
+                            stableChordName = candidate
+                            showRecognizedChord(candidate, stableDetectedNotes)
+                        }
                     }
                 } else {
                     pendingChordName = null
                     pendingChordFrames = 0
-                    if (stableChordName != null && notesChanged) {
-                        // Same chord name can have different voicings (e.g. Em7 at
-                        // the 7th fret versus an open-position Em7 shape). Prefer the
-                        // actual detected string pitches when they can be placed.
-                        showRecognizedChord(stableChordName!!, stableDetectedNotes)
+                    pendingNoChordFrames++
+                    // Ignore brief confidence dips. After a sustained unmatched
+                    // interval, switch to the stable individual-note display once.
+                    if (pendingNoChordFrames >= 8 && stableChordName != null) {
+                        stableChordName = null
+                        if (stableDetectedNotes.isNotEmpty()) showDetectedNotes(stableDetectedNotes)
                     } else if (stableChordName == null && notesChanged) {
                         showDetectedNotes(stableDetectedNotes)
                     }
@@ -1419,6 +1424,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 stableDetectedNotes = emptyList()
                 pendingDetectedNotes = emptyList()
                 pendingDetectedFrames = 0
+                pendingNoChordFrames = 0
             }
             MODE_PLAY -> {
                 toolTitle.text = "Play"
