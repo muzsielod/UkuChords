@@ -49,7 +49,7 @@ android {
         unitTests.all {
             it.testLogging {
                 events("failed")
-                exceptionFormat = "full"
+                exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
                 showStandardStreams = true
             }
         }
