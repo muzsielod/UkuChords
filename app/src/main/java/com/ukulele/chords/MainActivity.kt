@@ -574,7 +574,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             else -> boardCard
         }
         val btns = when { toolMode -> toolActions; pm || patternMode -> progButtons; else -> buttons }
-        detach(tabsScroll); detach(tabsRow); detach(toolsRow); detach(topBar); detach(header); detach(progHeader); detach(patternHeader); detach(toolHeader)
+        detach(tabsScroll); detach(topBar); detach(header); detach(progHeader); detach(patternHeader); detach(toolHeader)
         detach(boardCard); detach(progCard); detach(patternCard); detach(toolPanel)
         detach(learnedBar); detach(hintView); detach(meter); detach(buttons); detach(progButtons); detach(toolActions)
         root.removeAllViews()
