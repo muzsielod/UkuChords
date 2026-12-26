@@ -1261,11 +1261,12 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
     override fun onListenError(message: String) {
         listener = null
-        setHint(message, Pal.RED)
+        if (isToolMode()) toolReadout.text = message else setHint(message, Pal.RED)
     }
 
     private fun showToolMode() {
         stopMetronome()
+        toolReadout.setOnClickListener { onHintTapped() }
         progressView.text = if (mode == MODE_PLAY) "Practice game" else ""
         when (mode) {
             MODE_TUNER -> {
@@ -1295,6 +1296,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 updatePlayDisplay("Press Start game to begin")
             }
         }
+        if (ready && !hasMic()) toolReadout.text = "Microphone permission required. Tap here to allow access."
     }
 
     private val playClock = object : Runnable {
@@ -1425,7 +1427,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 if (ready) startListening()
             } else {
-                setHint("Microphone permission was denied \u2014 tap here to allow it.", Pal.RED)
+                if (isToolMode()) toolReadout.text = "Microphone permission was denied. Tap here to enable it."
+                else setHint("Microphone permission was denied \u2014 tap here to allow it.", Pal.RED)
             }
         }
     }
