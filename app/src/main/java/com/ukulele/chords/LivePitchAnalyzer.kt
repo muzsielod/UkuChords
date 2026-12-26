@@ -177,13 +177,13 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
             // a triad (e.g. G4's 3rd harmonic contributes a B pitch class).
             // Harmonics remain useful for tuner octave correction, but must not be
             // counted as independent chord tones.
-            val bin = (Notes.freq(midi) * size / sampleRate).toInt()
+            // Use the nearest FFT bin rather than a +/-1-bin maximum. At low
+            // ukulele fundamentals adjacent semitones are only ~2.4 bins apart;
+            // a wide local maximum lets one string leak into its neighbour.
+            val bin = kotlin.math.round(Notes.freq(midi) * size / sampleRate).toInt()
             if (bin !in 2 until maxBin) continue
-            var peak = 0.0
-            for (b in max(1, bin - 1)..min(maxBin, bin + 1)) peak = max(peak, mag[b])
-            pcEnergy[midi % 12] += peak
+            pcEnergy[midi % 12] += mag[bin]
         }
-        if (openStrings[0] == 55) println("LOW_G_PC_ENERGY=" + pcEnergy.mapIndexed { pc, value -> Chords.ROOTS[pc] + ":" + "%.4f".format(value) }.joinToString(","))
         val total = pcEnergy.sum()
         if (total <= 1e-9) return Pair(null, 0.0)
         val topPcs = pcEnergy.indices.sortedByDescending { pcEnergy[it] }.take(5)
