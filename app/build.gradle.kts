@@ -44,6 +44,16 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    testOptions {
+        unitTests.all {
+            it.testLogging {
+                events("failed")
+                exceptionFormat = "full"
+                showStandardStreams = true
+            }
+        }
+    }
 }
 
 dependencies {
