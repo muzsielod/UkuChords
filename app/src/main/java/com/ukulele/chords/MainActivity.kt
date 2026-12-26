@@ -1390,7 +1390,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         AlertDialog.Builder(this).setTitle("Game difficulty")
             .setSingleChoiceItems(levels.map { it.label }.toTypedArray(), levels.indexOf(playDifficulty)) { dialog, which ->
                 playDifficulty = levels[which]
-                toolSubtitle.text = "${playDifficulty.label} · tap here to change difficulty"
+                toolSubtitle.text = "${playDifficulty.label} · tap to change · hits speed up targets"
                 dialog.dismiss()
             }.setNegativeButton("Cancel", null).show()
     }
@@ -1438,12 +1438,12 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private fun choosePlayChords() {
         if (cards.isEmpty()) return
         val labels = cards.map { it.title + " · " + it.longName }.toTypedArray()
-        val checked = BooleanArray(cards.size) { playSelected.contains(cards[it].title) }
+        val checked = BooleanArray(cards.size) { playSelected.isEmpty() || playSelected.contains(cards[it].title) }
         AlertDialog.Builder(this).setTitle("Choose practice chords")
             .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
                 if (isChecked) playSelected.add(cards[which].title) else playSelected.remove(cards[which].title)
             }
-            .setPositiveButton("Done", null).setNegativeButton("Cancel", null).show()
+            .setPositiveButton("Done") { _, _ -> if (playSelected.isEmpty()) Toast.makeText(this, "No chords selected — the full chord library will be used.", Toast.LENGTH_SHORT).show() }.setNegativeButton("Cancel", null).show()
     }
 
     // ------------------------------------------------------------------ microphone
