@@ -56,6 +56,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private var playSession: PlaySession? = null
     private var playSelected = HashSet<String>()
     private var playRandom = true
+    private var playNotesMode = false
     private var playDifficulty = PlayDifficulty.BEGINNER
     private var playLastFrameChord: String? = null
     private var playTickAt = 0L
@@ -128,6 +129,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private lateinit var playStartBtn: Button
     private lateinit var playSelectBtn: Button
     private lateinit var playRandomBtn: Button
+    private lateinit var playTypeBtn: Button
 
     // Chords tab views
     private lateinit var board: FretboardView
@@ -357,8 +359,16 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         }
         playSelectBtn = Button(this).apply { text = "Choose chords"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChords() } }
         playRandomBtn = Button(this).apply { text = "Random sequence"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { playRandom = !playRandom; text = if (playRandom) "Random sequence" else "Selected order" } }
-        playStartBtn = Button(this).apply { text = "Start game"; styleButton(this, Pal.ACCENT, 13f, 44); setOnClickListener { startPlayGame() } }
-        toolActions = threeButtons(playSelectBtn, playRandomBtn, playStartBtn)
+        playTypeBtn = Button(this).apply { text = "Chords"; styleButton(this, Pal.PANEL2, 12f, 44); setOnClickListener { playNotesMode = !playNotesMode; text = if (playNotesMode) "Notes" else "Chords"; playSelectBtn.visibility = if (playNotesMode) View.GONE else View.VISIBLE } }
+        playStartBtn = Button(this).apply { text = "Start"; styleButton(this, Pal.ACCENT, 13f, 44); setOnClickListener { startPlayGame() } }
+        toolActions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            for ((i, button) in listOf(playSelectBtn, playRandomBtn, playTypeBtn, playStartBtn).withIndex()) {
+                val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
+                if (i > 0) lp.leftMargin = dp(4)
+                addView(button, lp)
+            }
+        }
 
         // Chords tab
         board = FretboardView(this)
@@ -1225,12 +1235,21 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 toolReadout.text = frame.chordName?.let { "Detected chord\n$it\nConfidence ${(frame.chordConfidence * 100).toInt()}%" } ?: "Strum all four strings\n\nListening for a chord…"
             }
             MODE_PLAY -> {
-                val name = frame.chordName
-                if (name == null) playLastFrameChord = null
-                else if (name != playLastFrameChord && frame.chordConfidence >= 0.52) {
-                    playLastFrameChord = name
-                    val game = playSession
-                    if (game != null && game.submit(name)) updatePlayDisplay("✓  $name — correct!")
+                if (playNotesMode) {
+                    val midi = frame.midi
+                    val token = midi?.let { "note:$it" }
+                    if (token == null) playLastFrameChord = null
+                    else if (token != playLastFrameChord && kotlin.math.abs(frame.cents) <= 35) {
+                        playLastFrameChord = token
+                        if (playSession?.submitNote(midi) == true) updatePlayDisplay("✓  ${Notes.withOctave(midi)} — correct!")
+                    }
+                } else {
+                    val name = frame.chordName
+                    if (name == null) playLastFrameChord = null
+                    else if (name != playLastFrameChord && frame.chordConfidence >= 0.52) {
+                        playLastFrameChord = name
+                        if (playSession?.submit(name) == true) updatePlayDisplay("✓  $name — correct!")
+                    }
                 }
             }
         }
@@ -1265,6 +1284,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 toolSubtitle.text = "${playDifficulty.label} · tap here to change difficulty"
                 toolSubtitle.setOnClickListener { choosePlayDifficulty() }
                 toolActions.visibility = View.VISIBLE
+                playTypeBtn.text = if (playNotesMode) "Notes" else "Chords"
+                playSelectBtn.visibility = if (playNotesMode) View.GONE else View.VISIBLE
                 toolProgress.visibility = View.VISIBLE
                 updatePlayDisplay("Press Start game to begin")
             }
@@ -1300,7 +1321,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private fun startPlayGame() {
         if (cards.isEmpty()) return
         stopPlayClock()
-        playSession = PlaySession(cards, playSelected, playRandom, playDifficulty)
+        playSession = PlaySession(cards, playSelected, playRandom, playDifficulty, playNotesMode, tuning)
         playLastFrameChord = null
         playTickAt = SystemClock.elapsedRealtime()
         updatePlayDisplay("Go!")
