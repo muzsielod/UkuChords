@@ -11,8 +11,8 @@ android {
         applicationId = "com.ukulele.chords"
         minSdk = 23
         targetSdk = 34
-        versionCode = 8
-        versionName = "1.6"
+        versionCode = 9
+        versionName = "1.7"
     }
 
     // A fixed debug key (committed on purpose): every build is signed the same way,
