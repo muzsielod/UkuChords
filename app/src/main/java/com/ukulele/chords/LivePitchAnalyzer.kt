@@ -27,8 +27,8 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
     private val im = DoubleArray(size)
     private val hann = DoubleArray(size)
     private val mag = DoubleArray(size / 2 + 1)
-    private val lagMin = (sampleRate / 540.0).toInt().coerceAtLeast(2)
-    private val lagMax = (sampleRate / 175.0).toInt().coerceAtMost(size / 2)
+    private val lagMin = (sampleRate / 1000.0).toInt().coerceAtLeast(2)
+    private val lagMax = (sampleRate / 100.0).toInt().coerceAtMost(size / 2)
 
     init {
         for (i in 0 until size) hann[i] = 0.5 - 0.5 * kotlin.math.cos(2.0 * Math.PI * i / (size - 1))
