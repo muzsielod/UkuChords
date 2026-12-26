@@ -36,6 +36,16 @@ class LivePitchAnalyzerTest {
     }
 
     @Test
+    fun recognizesSeventhFretBarreAsEm7() {
+        val frame = analyzeVoicing(intArrayOf(7, 7, 7, 7))
+        assertTrue("Expected Em7 for 7th-fret barre, got ${frame.chordName} (confidence=${frame.chordConfidence})",
+            frame.chordName == "Em7")
+        for (midi in listOf(74, 67, 71, 76)) {
+            assertTrue("Expected barre note $midi in ${frame.detectedNotes}", midi in frame.detectedNotes)
+        }
+    }
+
+    @Test
     fun recognizesChordWithUnequalStringLevelsAndStrongUpperHarmonics() {
         val frame = analyzeVoicing(
             intArrayOf(0, 0, 0, 3),
