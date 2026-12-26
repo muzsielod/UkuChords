@@ -40,6 +40,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private val MODE_PROGS = 1
     private val MODE_PICKING = 2
     private val MODE_STRUMMING = 3
+    private val MODE_TUNER = 4
+    private val MODE_RECOGNIZER = 5
+    private val MODE_PLAY = 6
 
     private lateinit var prefs: SharedPreferences
     private var tuning: IntArray = Tunings.PRESETS[0].midi.clone()
@@ -48,6 +51,11 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private var micAsked = false
     private val rnd = Random()
     private var mode = MODE_CHORDS
+    private var playSession: PlaySession? = null
+    private var playSelected = HashSet<String>()
+    private var playRandom = true
+    private var playLastFrameChord: String? = null
+    private var playTickAt = 0L
     private var showUnlearnedOnly = false
 
     // Chords tab
@@ -97,12 +105,26 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private lateinit var tabProgs: Button
     private lateinit var tabPicking: Button
     private lateinit var tabStrumming: Button
+    private lateinit var tabTuner: Button
+    private lateinit var tabRecognizer: Button
+    private lateinit var tabPlay: Button
+    private lateinit var toolsRow: LinearLayout
     private lateinit var topBar: LinearLayout
     private lateinit var progressView: TextView
     private lateinit var listBtn: Button
     private lateinit var menuBtn: Button
     private lateinit var hintView: TextView
     private lateinit var meter: MeterView
+    private lateinit var toolPanel: LinearLayout
+    private lateinit var toolHeader: LinearLayout
+    private lateinit var toolTitle: TextView
+    private lateinit var toolSubtitle: TextView
+    private lateinit var toolReadout: TextView
+    private lateinit var toolProgress: ProgressBar
+    private lateinit var toolActions: LinearLayout
+    private lateinit var playStartBtn: Button
+    private lateinit var playSelectBtn: Button
+    private lateinit var playRandomBtn: Button
 
     // Chords tab views
     private lateinit var board: FretboardView
@@ -145,7 +167,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         // The player has both hands on the ukulele: never let the screen dim or lock while the app is open.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         prefs = getSharedPreferences("ukulele", MODE_PRIVATE)
-        mode = prefs.getInt("mode", MODE_CHORDS).coerceIn(MODE_CHORDS, MODE_STRUMMING)
+        mode = prefs.getInt("mode", MODE_CHORDS).coerceIn(MODE_CHORDS, MODE_PLAY)
         progLearnedOnly = prefs.getBoolean("prog_learned_only", false)
         showUnlearnedOnly = prefs.getBoolean("show_unlearned_only", false)
         buildViews()
@@ -250,6 +272,9 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         tabStrumming = Button(this)
         tabStrumming.text = "Strumming"
         tabStrumming.setOnClickListener { switchMode(MODE_STRUMMING) }
+        tabTuner = Button(this).apply { text = "Tuner"; setOnClickListener { switchMode(MODE_TUNER) } }
+        tabRecognizer = Button(this).apply { text = "Recognize"; setOnClickListener { switchMode(MODE_RECOGNIZER) } }
+        tabPlay = Button(this).apply { text = "Play"; setOnClickListener { switchMode(MODE_PLAY) } }
         tabsRow = LinearLayout(this)
         tabsRow.orientation = LinearLayout.HORIZONTAL
         val tabButtons = listOf(tabChords, tabProgs, tabPicking, tabStrumming)
@@ -257,6 +282,13 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
             if (i > 0) lp.leftMargin = dp(3)
             tabsRow.addView(tab, lp)
+        }
+
+        toolsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((i, tab) in listOf(tabTuner, tabRecognizer, tabPlay).withIndex()) {
+            val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
+            if (i > 0) lp.leftMargin = dp(4)
+            toolsRow.addView(tab, lp)
         }
 
         // top bar
@@ -299,6 +331,30 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         hintView.ellipsize = android.text.TextUtils.TruncateAt.END
         hintView.setOnClickListener { onHintTapped() }
         meter = MeterView(this)
+        toolTitle = smallText(32f, Pal.TEXT, true)
+        toolSubtitle = smallText(14f, Pal.MUTED, false)
+        toolReadout = smallText(24f, Pal.ACCENT, true)
+        toolReadout.minLines = 4
+        toolReadout.maxLines = 5
+        toolProgress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        toolHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            addView(toolTitle, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(toolSubtitle, LinearLayout.LayoutParams(MATCH, WRAP))
+        }
+        toolPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = rounded(Pal.PANEL, 22)
+            addView(toolReadout, LinearLayout.LayoutParams(MATCH, 0, 1f))
+            addView(toolProgress, LinearLayout.LayoutParams(MATCH, dp(12)))
+        }
+        playSelectBtn = Button(this).apply { text = "Choose chords"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChords() } }
+        playRandomBtn = Button(this).apply { text = "Random sequence"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { playRandom = !playRandom; text = if (playRandom) "Random sequence" else "Selected order" } }
+        playStartBtn = Button(this).apply { text = "Start game"; styleButton(this, Pal.ACCENT, 13f, 44); setOnClickListener { startPlayGame() } }
+        toolActions = threeButtons(playSelectBtn, playRandomBtn, playStartBtn)
 
         // Chords tab
         board = FretboardView(this)
@@ -445,7 +501,10 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             tabChords to (mode == MODE_CHORDS),
             tabProgs to (mode == MODE_PROGS),
             tabPicking to (mode == MODE_PICKING),
-            tabStrumming to (mode == MODE_STRUMMING)
+            tabStrumming to (mode == MODE_STRUMMING),
+            tabTuner to (mode == MODE_TUNER),
+            tabRecognizer to (mode == MODE_RECOGNIZER),
+            tabPlay to (mode == MODE_PLAY)
         )) {
             styleButton(button, if (selected) Pal.ACCENT else Pal.PANEL2, textSize, height)
             button.setPadding(horizontalPadding, 0, horizontalPadding, 0)
