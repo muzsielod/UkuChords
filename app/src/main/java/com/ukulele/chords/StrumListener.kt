@@ -25,6 +25,7 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
     @Volatile private var currentFrets = IntArray(4)
     @Volatile private var currentPattern: PracticePattern? = null
     @Volatile private var pitchMode = false
+    @Volatile private var tunerMode = false
     private var thread: Thread? = null
 
     fun setChord(frets: IntArray) {
@@ -39,6 +40,7 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
     }
 
     fun setPitchMode(enabled: Boolean) { pitchMode = enabled }
+    fun setTunerMode(enabled: Boolean) { tunerMode = enabled }
 
     fun start() {
         if (running) return
@@ -100,7 +102,7 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
                 var pitchWrite = 0
                 var pitchCount = 0
                 var pitchSinceFrame = 0
-                val pitchAnalyzer = LivePitchAnalyzer(sr)
+                val pitchAnalyzer = LivePitchAnalyzer(sr, tuning)
                 r0.startRecording()
                 val buf = ShortArray(1024)
                 while (running) {
@@ -120,7 +122,7 @@ class StrumListener(private val tuning: IntArray, private val cb: Callback) {
                         if (pitchCount == pitchSamples.size && pitchSinceFrame >= 4096) {
                             pitchSinceFrame = 0
                             for (i in pitchWindow.indices) pitchWindow[i] = pitchSamples[(pitchWrite + i) % pitchSamples.size]
-                            val frame = pitchAnalyzer.analyze(pitchWindow)
+                            val frame = pitchAnalyzer.analyze(pitchWindow, tunerMode)
                             post { cb.onPitchUpdate(frame) }
                         }
                     }
