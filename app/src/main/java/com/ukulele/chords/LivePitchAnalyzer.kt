@@ -168,16 +168,16 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
         val pcEnergy = DoubleArray(12)
         val maxBin = min(mag.lastIndex, (sampleRate * 0.48 / (sampleRate.toDouble() / size)).toInt())
         for (midi in 40..88) {
-            val f = Notes.freq(midi)
-            var score = 0.0
-            for (h in 1..4) {
-                val bin = (f * h * size / sampleRate).toInt()
-                if (bin !in 2 until maxBin) continue
-                var peak = 0.0
-                for (b in max(1, bin - 1)..min(maxBin, bin + 1)) peak = max(peak, mag[b])
-                score += peak / h.toDouble()
-            }
-            pcEnergy[midi % 12] += score
+            // Score only energy at the candidate note's own fundamental.
+            // Adding its harmonic series here makes a single bright string look like
+            // a triad (e.g. G4's 3rd harmonic contributes a B pitch class).
+            // Harmonics remain useful for tuner octave correction, but must not be
+            // counted as independent chord tones.
+            val bin = (Notes.freq(midi) * size / sampleRate).toInt()
+            if (bin !in 2 until maxBin) continue
+            var peak = 0.0
+            for (b in max(1, bin - 1)..min(maxBin, bin + 1)) peak = max(peak, mag[b])
+            pcEnergy[midi % 12] += peak
         }
         val total = pcEnergy.sum()
         if (total <= 1e-9) return Pair(null, 0.0)
