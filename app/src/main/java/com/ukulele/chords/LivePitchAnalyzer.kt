@@ -76,17 +76,27 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
         var best = 0.0
         val fromLag = max(lagMin, sampleRate / 900)
         val toLag = min(lagMax, sampleRate / 75)
+        val correlations = DoubleArray(toLag + 2)
         for (lag in fromLag..toLag) {
             val e0 = energyPrefix[size - lag]
             val e1 = energyPrefix[size] - energyPrefix[lag]
-            if (e0 <= 1e-12 || e1 <= 1e-12) continue
-            val normalized = re[lag] / sqrt(e0 * e1)
-            val prevE0 = energyPrefix[size - lag + 1]
-            val prevE1 = energyPrefix[size] - energyPrefix[lag - 1]
-            val previous = if (prevE0 > 1e-12 && prevE1 > 1e-12) re[lag - 1] / sqrt(prevE0 * prevE1) else -1.0
-            if (normalized >= previous && normalized > best) {
-                best = normalized
+            if (e0 > 1e-12 && e1 > 1e-12) correlations[lag] = re[lag] / sqrt(e0 * e1)
+        }
+        for (lag in fromLag + 1 until toLag) {
+            val value = correlations[lag]
+            if (value >= correlations[lag - 1] && value >= correlations[lag + 1] && value > best) {
+                best = value
                 bestLag = lag
+            }
+        }
+        // Prefer the shortest strong period: this avoids octave-down errors when a
+        // bright pluck has a stronger second harmonic than its fundamental.
+        if (bestLag > 0) {
+            for (lag in fromLag + 1 until bestLag) {
+                if (correlations[lag] >= best * 0.92) {
+                    bestLag = lag
+                    break
+                }
             }
         }
         var frequency = 0.0
