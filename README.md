@@ -36,7 +36,7 @@ An Android practice app for learning ukulele chords, chord changes, fingerpickin
 ### Tuner
 
 - Displays the nearest musical note, measured frequency, and cents offset while a single ukulele string rings, with a large visual needle showing flat, sharp, and in-tune positions.
-- Uses normalized autocorrelation peak selection and short-term note/cents smoothing to reduce unstable readings and common octave errors.
+- Uses normalized autocorrelation peak selection, selected-open-string harmonic anchoring, and short-term note/cents smoothing to reduce unstable readings and common octave errors.
 - Works with the selected tuning, including the low-G and baritone ranges. Pitch analysis runs locally from the microphone.
 
 ### Chord recognizer
