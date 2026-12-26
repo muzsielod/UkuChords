@@ -63,7 +63,7 @@ class PlaySession(
             }
             return shuffled
         }
-        indexes.shuffle(random)
+        if (randomSequence) indexes.shuffle(random)
         return indexes
     }
 
