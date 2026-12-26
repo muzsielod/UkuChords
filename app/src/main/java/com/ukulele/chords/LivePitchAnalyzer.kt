@@ -80,7 +80,7 @@ class LivePitchAnalyzer(private val sampleRate: Int) {
         for (lag in fromLag..toLag) {
             val e0 = energyPrefix[size - lag]
             val e1 = energyPrefix[size] - energyPrefix[lag]
-            if (e0 > 1e-12 && e1 > 1e-12) correlations[lag] = re[lag] / sqrt(e0 * e1)
+            if (e0 > 1e-12 && e1 > 1e-12) correlations[lag] = re[lag] / (size * sqrt(e0 * e1))
         }
         for (lag in fromLag + 1 until toLag) {
             val value = correlations[lag]
