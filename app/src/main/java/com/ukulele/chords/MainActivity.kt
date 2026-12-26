@@ -1269,7 +1269,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                     if (now - lastTunerSignalAt > 650L) stableTunerMidi = null
                 }
                 val note = stableTunerMidi
-                val cents = if (note != null) smoothedTunerCents.toInt().coerceIn(-50, 50) else null
+                val cents = if (note != null) smoothedTunerCents.toInt() else null
                 toolGauge.setReading(note?.let { Notes.withOctave(it) }, cents, note != null)
                 val shownFrequency = if (note != null) Notes.freq(note) * Math.pow(2.0, (cents ?: 0) / 1200.0) else 0.0
                 toolReadout.text = if (note == null) "Play one string at a time" else
