@@ -1335,7 +1335,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                     else if (token != playLastFrameChord && kotlin.math.abs(frame.cents) <= 35) {
                         playLastFrameChord = token
                         val target = playSession?.snapshot()?.target?.title
-                        if (playSession?.submitNote(midi) == true) updatePlayDisplay("Correct — ${Notes.withOctave(midi)}!")
+                        if (playSession?.submitNote(midi) == true) updatePlayDisplay(playHitMessage(Notes.withOctave(midi)))
                         else if (target != null) updatePlayDisplay("Heard ${Notes.withOctave(midi)} — target is $target.")
                     }
                 } else {
@@ -1344,7 +1344,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                     else if (name != playLastFrameChord && frame.chordConfidence >= 0.52) {
                         playLastFrameChord = name
                         val target = playSession?.snapshot()?.target?.title
-                        if (playSession?.submit(name) == true) updatePlayDisplay("Correct — $name!")
+                        if (playSession?.submit(name) == true) updatePlayDisplay(playHitMessage(name))
                         else if (target != null) updatePlayDisplay("Heard $name — target is $target.")
                     }
                 }
@@ -1494,16 +1494,32 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         val instruction = if (playNotesMode) "Play this note before it reaches FINISH" else "Form this chord, then strum all four strings"
         val feedback = message?.let { "\n$it" } ?: ""
         toolReadout.text = if (s.finished) {
-            "ROUND COMPLETE\nScore  ${s.score}   ·   Accuracy  ${s.accuracy}%\nBest streak  ${s.bestStreak}"
+            "ROUND COMPLETE\nScore  ${s.score}   ·   Accuracy  ${s.accuracy}%\nBest streak  ${s.bestStreak}\n${when { s.accuracy >= 95 -> "GOLD PERFORMANCE 🏆"; s.accuracy >= 80 -> "SILVER PERFORMANCE ⭐"; s.accuracy >= 60 -> "BRONZE PERFORMANCE"; else -> "KEEP PRACTISING — YOU'LL GET THERE!" }}"
         } else {
-            "${target?.title ?: "—"}\n$instruction\nScore  ${s.score}   ·   Streak  ${s.streak}   ·   Best  ${s.bestStreak}$feedback"
+            "${target?.title ?: "—"}\n$instruction\nScore  ${s.score}   ·   Streak  ${s.streak}   ·   x${s.comboMultiplier}   ·   Best  ${s.bestStreak}$feedback"
         }
         if (!playNotesMode && target?.chord != null) {
             val chord = target.chord
             toolChordBoard.setChord(chord.frets, chord.fingers, chord.baseFret, stringNames())
             toolChordBoard.visibility = View.VISIBLE
         } else toolChordBoard.visibility = View.GONE
-        toolProgress.setTarget(target?.title ?: "—", s.progress)
+        toolProgress.setTarget(target?.title ?: "—", s.progress, s.streak, s.comboMultiplier)
+    }
+
+    private fun playHitMessage(target: String): String {
+        val s = playSession?.snapshot() ?: return "Correct — $target!"
+        val timing = when {
+            s.lastHitPoints >= 300 -> "PERFECT!"
+            s.lastHitPoints >= 170 -> "GREAT!"
+            else -> "NICE!"
+        }
+        val milestone = when (s.streak) {
+            5 -> " · 5 IN A ROW!"
+            10 -> " · ON FIRE!"
+            15 -> " · UNSTOPPABLE!"
+            else -> ""
+        }
+        return "$timing +${s.lastHitPoints} · x${s.comboMultiplier} combo$milestone"
     }
 
     private fun choosePlayChords() {
