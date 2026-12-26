@@ -357,8 +357,8 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             addView(toolReadout, LinearLayout.LayoutParams(MATCH, 0, 1f))
             addView(toolProgress, LinearLayout.LayoutParams(MATCH, dp(76)))
         }
-        playSelectBtn = Button(this).apply { text = "Choose chords"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChords() } }
-        playRandomBtn = Button(this).apply { text = "Random sequence"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { playRandom = !playRandom; text = if (playRandom) "Random sequence" else "Selected order" } }
+        playSelectBtn = Button(this).apply { text = "Choose"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChords() } }
+        playRandomBtn = Button(this).apply { text = "Random"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { playRandom = !playRandom; text = if (playRandom) "Random" else "Order" } }
         playTypeBtn = Button(this).apply { text = "Chords"; styleButton(this, Pal.PANEL2, 12f, 44); setOnClickListener { stopPlayClock(); playSession = null; playNotesMode = !playNotesMode; text = if (playNotesMode) "Notes" else "Chords"; playSelectBtn.visibility = if (playNotesMode) View.GONE else View.VISIBLE; updatePlayDisplay("Press Start to begin a new run") } }
         playStartBtn = Button(this).apply { text = "Start"; styleButton(this, Pal.ACCENT, 13f, 44); setOnClickListener { startPlayGame() } }
         toolActions = LinearLayout(this).apply {
