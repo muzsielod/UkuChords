@@ -22,6 +22,8 @@ data class PlaySnapshot(
     val hits: Int,
     val accuracy: Int,
     val speedSeconds: Double,
+    val comboMultiplier: Int,
+    val lastHitPoints: Int,
     val finished: Boolean
 )
 
@@ -51,6 +53,7 @@ class PlaySession(
     private var bestStreak = 0
     private var attempts = 0
     private var hits = 0
+    private var lastHitPoints = 0
     private var finished = false
     private val order = makeOrder()
 
@@ -82,7 +85,8 @@ class PlaySession(
     fun snapshot(): PlaySnapshot {
         val accuracy = if (attempts == 0) 100 else (hits * 100.0 / attempts).toInt()
         return PlaySnapshot(target(), (elapsed / speed()).coerceIn(0.0, 1.0), score, streak,
-            bestStreak, attempts, hits, accuracy, speed(), finished)
+            bestStreak, attempts, hits, accuracy, speed(),
+            (1 + ((streak - 1).coerceAtLeast(0) / 5)).coerceAtMost(5), lastHitPoints, finished)
     }
 
     /** Advance the moving target. Returns true when the current target timed out. */
@@ -92,6 +96,7 @@ class PlaySession(
         if (elapsed >= speed()) {
             attempts++
             streak = 0
+            lastHitPoints = 0
             advance()
             return true
         }
@@ -105,6 +110,7 @@ class PlaySession(
         val expected = current.chord
         if (expected == null || (expected.title != chordTitle && !expected.aliases.contains(chordTitle))) {
             streak = 0
+            lastHitPoints = 0
             return false
         }
         return acceptHit()
@@ -126,7 +132,15 @@ class PlaySession(
         streak++
         bestStreak = maxOf(bestStreak, streak)
         val timeLeft = (1.0 - elapsed / speed()).coerceIn(0.0, 1.0)
-        score += 100 + (streak.coerceAtMost(20) * 5) + (timeLeft * 50).toInt()
+        val speedBonus = when {
+            timeLeft >= 0.70 -> 75
+            timeLeft >= 0.35 -> 35
+            else -> 0
+        }
+        val streakBonus = streak.coerceAtMost(20) * 5
+        val multiplier = (1 + ((streak - 1).coerceAtLeast(0) / 5)).coerceAtMost(5)
+        lastHitPoints = (100 + speedBonus + streakBonus) * multiplier
+        score += lastHitPoints
         advance()
         return true
     }
