@@ -17,7 +17,9 @@ data class PitchFrame(
     val cents: Int,
     val rms: Double,
     val chordName: String?,
-    val chordConfidence: Double
+    val chordConfidence: Double,
+    /** Individual detected fundamentals (MIDI notes), including octave. */
+    val detectedNotes: List<Int> = emptyList()
 )
 
 /**
@@ -131,8 +133,9 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
         val cents = if (midi != null) {
             kotlin.math.round(1200.0 * (kotlin.math.ln(frequency / Notes.freq(midi)) / kotlin.math.ln(2.0))).toInt()
         } else 0
+        val detectedNotes = detectNotes()
         val (chord, confidence) = identifyChord()
-        return PitchFrame(midi, frequency, cents, rms, chord, confidence)
+        return PitchFrame(midi, frequency, cents, rms, chord, confidence, detectedNotes)
     }
 
     private fun correctToOpenString(measured: Double): Pair<Double, Int>? {
@@ -162,6 +165,33 @@ class LivePitchAnalyzer(private val sampleRate: Int, tuning: IntArray = Tunings.
             }
         }
         return matchedMidi?.let { Pair(corrected, it) }
+    }
+
+    /**
+     * Return likely played fundamentals with octave preserved. This is deliberately
+     * independent of chord-template matching, so unusual/unsupported voicings still
+     * produce useful note feedback.
+     */
+    private fun detectNotes(): List<Int> {
+        val candidates = ArrayList<Pair<Int, Double>>()
+        for (midi in 40..81) {
+            val bin = kotlin.math.round(Notes.freq(midi) * size / sampleRate).toInt()
+            if (bin !in 2 until mag.lastIndex) continue
+            val raw = mag[bin]
+            // Discount octave energy already explained by a lower fundamental.
+            val lowerBin = kotlin.math.round(Notes.freq(midi - 12) * size / sampleRate).toInt()
+            val lower = if (midi >= 52 && lowerBin in 2 until mag.lastIndex) mag[lowerBin] else 0.0
+            val strength = (raw - lower * 0.42).coerceAtLeast(0.0)
+            if (strength > 0.0) candidates.add(Pair(midi, strength))
+        }
+        val peak = candidates.maxOfOrNull { it.second } ?: return emptyList()
+        if (peak <= 1e-9) return emptyList()
+        return candidates
+            .filter { it.second >= peak * 0.20 }
+            .sortedByDescending { it.second }
+            .take(4)
+            .sortedBy { it.first }
+            .map { it.first }
     }
 
     private fun identifyChord(): Pair<String?, Double> {
