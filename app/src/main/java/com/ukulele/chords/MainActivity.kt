@@ -25,6 +25,7 @@ import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -105,6 +106,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     // shared views
     private lateinit var root: LinearLayout
     private lateinit var tabsRow: LinearLayout
+    private lateinit var tabsScroll: HorizontalScrollView
     private lateinit var tabChords: Button
     private lateinit var tabProgs: Button
     private lateinit var tabPicking: Button
@@ -124,6 +126,16 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
     private lateinit var toolTitle: TextView
     private lateinit var toolSubtitle: TextView
     private lateinit var toolReadout: TextView
+    private lateinit var toolGauge: TunerGaugeView
+    private lateinit var toolChordBoard: FretboardView
+    private var stableChordName: String? = null
+    private var pendingChordName: String? = null
+    private var pendingChordFrames = 0
+    private var pendingTunerMidi: Int? = null
+    private var pendingTunerFrames = 0
+    private var stableTunerMidi: Int? = null
+    private var smoothedTunerCents = 0.0
+    private var lastTunerSignalAt = 0L
     private lateinit var toolProgress: RunnerLaneView
     private lateinit var toolActions: LinearLayout
     private lateinit var playStartBtn: Button
@@ -281,21 +293,21 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         tabTuner = Button(this).apply { text = "Tuner"; setOnClickListener { switchMode(MODE_TUNER) } }
         tabRecognizer = Button(this).apply { text = "Recognize"; setOnClickListener { switchMode(MODE_RECOGNIZER) } }
         tabPlay = Button(this).apply { text = "Play"; setOnClickListener { switchMode(MODE_PLAY) } }
-        tabsRow = LinearLayout(this)
-        tabsRow.orientation = LinearLayout.HORIZONTAL
-        val tabButtons = listOf(tabChords, tabProgs, tabPicking, tabStrumming)
+        tabsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val tabButtons = listOf(tabChords, tabProgs, tabPicking, tabStrumming, tabTuner, tabRecognizer, tabPlay)
         for ((i, tab) in tabButtons.withIndex()) {
-            val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
-            if (i > 0) lp.leftMargin = dp(3)
+            val lp = LinearLayout.LayoutParams(WRAP, WRAP)
+            if (i > 0) lp.leftMargin = dp(5)
+            tab.minWidth = dp(72)
             tabsRow.addView(tab, lp)
         }
-
-        toolsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for ((i, tab) in listOf(tabTuner, tabRecognizer, tabPlay).withIndex()) {
-            val lp = LinearLayout.LayoutParams(0, WRAP, 1f)
-            if (i > 0) lp.leftMargin = dp(4)
-            toolsRow.addView(tab, lp)
+        tabsScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(tabsRow, HorizontalScrollView.LayoutParams(WRAP, WRAP))
         }
+        toolsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
 
         // top bar
         progressView = TextView(this)
@@ -339,9 +351,11 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         meter = MeterView(this)
         toolTitle = smallText(32f, Pal.TEXT, true)
         toolSubtitle = smallText(14f, Pal.MUTED, false)
-        toolReadout = smallText(24f, Pal.ACCENT, true)
-        toolReadout.minLines = 4
+        toolReadout = smallText(23f, Pal.ACCENT, true)
+        toolReadout.minLines = 2
         toolReadout.maxLines = 5
+        toolGauge = TunerGaugeView(this)
+        toolChordBoard = FretboardView(this)
         toolProgress = RunnerLaneView(this)
         toolHeader = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -351,11 +365,13 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         }
         toolPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(18), dp(18), dp(18), dp(18))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(10), dp(18), dp(12))
             background = rounded(Pal.PANEL, 22)
-            addView(toolReadout, LinearLayout.LayoutParams(MATCH, 0, 1f))
-            addView(toolProgress, LinearLayout.LayoutParams(MATCH, dp(76)))
+            addView(toolReadout, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(toolGauge, LinearLayout.LayoutParams(MATCH, dp(132)))
+            addView(toolChordBoard, LinearLayout.LayoutParams(MATCH, dp(188)))
+            addView(toolProgress, LinearLayout.LayoutParams(MATCH, dp(82)))
         }
         playSelectBtn = Button(this).apply { text = "Choose"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { choosePlayChords() } }
         playRandomBtn = Button(this).apply { text = "Random"; styleButton(this, Pal.PANEL2, 13f, 44); setOnClickListener { playRandom = !playRandom; text = if (playRandom) "Random" else "Order" } }
@@ -511,7 +527,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         val textSize = if (land) 10f else 11.5f
         val height = if (land) 36 else 40
         val horizontalPadding = dp(if (land) 3 else 12)
-        for ((button, selected) in listOf(
+        val entries = listOf(
             tabChords to (mode == MODE_CHORDS),
             tabProgs to (mode == MODE_PROGS),
             tabPicking to (mode == MODE_PICKING),
@@ -519,9 +535,15 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             tabTuner to (mode == MODE_TUNER),
             tabRecognizer to (mode == MODE_RECOGNIZER),
             tabPlay to (mode == MODE_PLAY)
-        )) {
+        )
+        for ((button, selected) in entries) {
             styleButton(button, if (selected) Pal.ACCENT else Pal.PANEL2, textSize, height)
             button.setPadding(horizontalPadding, 0, horizontalPadding, 0)
+        }
+        val selectedTab = entries.first { it.second }.first
+        tabsScroll.post {
+            val target = (selectedTab.left - (tabsScroll.width - selectedTab.width) / 2).coerceAtLeast(0)
+            tabsScroll.smoothScrollTo(target, 0)
         }
     }
 
@@ -552,7 +574,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             else -> boardCard
         }
         val btns = when { toolMode -> toolActions; pm || patternMode -> progButtons; else -> buttons }
-        detach(tabsRow); detach(toolsRow); detach(topBar); detach(header); detach(progHeader); detach(patternHeader); detach(toolHeader)
+        detach(tabsScroll); detach(tabsRow); detach(toolsRow); detach(topBar); detach(header); detach(progHeader); detach(patternHeader); detach(toolHeader)
         detach(boardCard); detach(progCard); detach(patternCard); detach(toolPanel)
         detach(learnedBar); detach(hintView); detach(meter); detach(buttons); detach(progButtons); detach(toolActions)
         root.removeAllViews()
@@ -574,9 +596,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         styleButton(progNextBtn, Pal.ACCENT, actionTextSize, actionHeight)
         if (!land) {
             root.orientation = LinearLayout.VERTICAL
-            root.addView(tabsRow, LinearLayout.LayoutParams(MATCH, WRAP))
-            val tr = LinearLayout.LayoutParams(MATCH, WRAP); tr.topMargin = dp(4)
-            root.addView(toolsRow, tr)
+            root.addView(tabsScroll, LinearLayout.LayoutParams(MATCH, WRAP))
             val tb = LinearLayout.LayoutParams(MATCH, WRAP)
             tb.topMargin = dp(8)
             root.addView(topBar, tb)
@@ -601,8 +621,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
             root.addView(card, bp)
             val side = LinearLayout(this)
             side.orientation = LinearLayout.VERTICAL
-            side.addView(tabsRow, LinearLayout.LayoutParams(MATCH, WRAP))
-            side.addView(toolsRow, LinearLayout.LayoutParams(MATCH, WRAP))
+            side.addView(tabsScroll, LinearLayout.LayoutParams(MATCH, WRAP))
             val tb = LinearLayout.LayoutParams(MATCH, WRAP)
             tb.topMargin = dp(6)
             side.addView(topBar, tb)
@@ -1228,15 +1247,42 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         if (!isToolMode()) return
         when (mode) {
             MODE_TUNER -> {
-                val midi = frame.midi
-                toolReadout.text = if (midi == null) "Play one string\n\nListening…" else {
-                    val cents = if (frame.cents > 0) "+${frame.cents}" else frame.cents.toString()
-                    "${Notes.withOctave(midi)}\n${"%.1f".format(frame.frequencyHz)} Hz\n${cents} cents"
+                val now = SystemClock.elapsedRealtime()
+                val candidate = frame.midi
+                if (candidate != null && frame.rms >= 0.003) {
+                    lastTunerSignalAt = now
+                    if (candidate == pendingTunerMidi) pendingTunerFrames++ else {
+                        pendingTunerMidi = candidate
+                        pendingTunerFrames = 1
+                    }
+                    if (pendingTunerFrames >= 2) {
+                        stableTunerMidi = candidate
+                        smoothedTunerCents = if (pendingTunerFrames == 2) frame.cents.toDouble()
+                            else smoothedTunerCents * 0.68 + frame.cents * 0.32
+                    }
+                } else {
+                    pendingTunerFrames = 0
+                    if (now - lastTunerSignalAt > 650L) stableTunerMidi = null
                 }
-                toolReadout.setTextColor(if (kotlin.math.abs(frame.cents) <= 5) Pal.GREEN else Pal.ACCENT)
+                val note = stableTunerMidi
+                val cents = if (note != null) smoothedTunerCents.toInt().coerceIn(-50, 50) else null
+                toolGauge.setReading(note?.let { Notes.withOctave(it) }, cents, note != null)
+                toolReadout.text = if (note == null) "Play one string at a time" else
+                    "${Notes.withOctave(note)}   ·   ${"%.1f".format(frame.frequencyHz)} Hz\n${if ((cents ?: 0) > 0) "+" else ""}${cents ?: 0} cents"
+                toolReadout.setTextColor(if (cents != null && kotlin.math.abs(cents) <= 5) Pal.GREEN else Pal.ACCENT)
             }
             MODE_RECOGNIZER -> {
-                toolReadout.text = frame.chordName?.let { "Detected chord\n$it\nConfidence ${(frame.chordConfidence * 100).toInt()}%" } ?: "Strum all four strings\n\nListening for a chord…"
+                val candidate = frame.chordName
+                if (candidate != null && frame.chordConfidence >= 0.40) {
+                    if (candidate == pendingChordName) pendingChordFrames++ else {
+                        pendingChordName = candidate
+                        pendingChordFrames = 1
+                    }
+                    if (pendingChordFrames >= 3 && stableChordName != candidate) {
+                        stableChordName = candidate
+                        showRecognizedChord(candidate)
+                    }
+                }
             }
             MODE_PLAY -> {
                 if (playNotesMode) {
@@ -1245,17 +1291,29 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                     if (token == null) playLastFrameChord = null
                     else if (token != playLastFrameChord && kotlin.math.abs(frame.cents) <= 35) {
                         playLastFrameChord = token
-                        if (playSession?.submitNote(midi) == true) updatePlayDisplay("✓  ${Notes.withOctave(midi)} — correct!")
+                        if (playSession?.submitNote(midi) == true) updatePlayDisplay("Correct — ${Notes.withOctave(midi)}!")
                     }
                 } else {
                     val name = frame.chordName
                     if (name == null) playLastFrameChord = null
                     else if (name != playLastFrameChord && frame.chordConfidence >= 0.52) {
                         playLastFrameChord = name
-                        if (playSession?.submit(name) == true) updatePlayDisplay("✓  $name — correct!")
+                        if (playSession?.submit(name) == true) updatePlayDisplay("Correct — $name!")
                     }
                 }
             }
+        }
+    }
+
+    private fun showRecognizedChord(name: String) {
+        toolReadout.text = name
+        toolReadout.setTextColor(Pal.ACCENT)
+        val chord = cards.firstOrNull { it.title == name || it.aliases.contains(name) }
+        if (chord != null) {
+            toolChordBoard.setChord(chord.frets, chord.fingers, chord.baseFret, stringNames())
+            toolChordBoard.visibility = View.VISIBLE
+        } else {
+            toolChordBoard.visibility = View.GONE
         }
     }
 
@@ -1268,32 +1326,43 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         stopMetronome()
         toolReadout.setOnClickListener { onHintTapped() }
         progressView.text = if (mode == MODE_PLAY) "Practice game" else ""
+        toolGauge.visibility = View.GONE
+        toolChordBoard.visibility = View.GONE
+        toolProgress.visibility = View.GONE
         when (mode) {
             MODE_TUNER -> {
                 toolTitle.text = "Tuner"
-                toolSubtitle.text = "Play one string at a time · any supported tuning"
+                toolSubtitle.text = "Play one open string at a time · ${Tunings.label(tuning)}"
                 toolSubtitle.setOnClickListener(null)
-                toolReadout.text = "Play a string\n\nListening…"
+                toolReadout.text = "Play one string at a time"
                 toolActions.visibility = View.GONE
-                toolProgress.visibility = View.GONE
+                toolChordBoard.visibility = View.GONE
+                toolGauge.visibility = View.VISIBLE
+                toolGauge.setReading(null, null, false)
+                stableTunerMidi = null
+                pendingTunerMidi = null
+                pendingTunerFrames = 0
+                lastTunerSignalAt = 0L
             }
             MODE_RECOGNIZER -> {
                 toolTitle.text = "Chord recognizer"
-                toolSubtitle.text = "Strum all four strings together"
+                toolSubtitle.text = "Strum all four strings together and hold the chord"
                 toolSubtitle.setOnClickListener(null)
                 toolReadout.text = "Waiting for a chord…"
                 toolActions.visibility = View.GONE
-                toolProgress.visibility = View.GONE
+                stableChordName = null
+                pendingChordName = null
+                pendingChordFrames = 0
             }
             MODE_PLAY -> {
                 toolTitle.text = "Play"
-                toolSubtitle.text = "${playDifficulty.label} · tap here to change difficulty"
+                toolSubtitle.text = "${playDifficulty.label} · tap to change difficulty"
                 toolSubtitle.setOnClickListener { choosePlayDifficulty() }
                 toolActions.visibility = View.VISIBLE
                 playTypeBtn.text = if (playNotesMode) "Notes" else "Chords"
                 playSelectBtn.visibility = if (playNotesMode) View.GONE else View.VISIBLE
                 toolProgress.visibility = View.VISIBLE
-                updatePlayDisplay("Press Start game to begin")
+                updatePlayDisplay("Press Start to begin. Play each target before it reaches FINISH.")
             }
         }
         if (ready && !hasMic()) toolReadout.text = "Microphone permission required. Tap here to allow access."
@@ -1342,13 +1411,27 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
 
     private fun updatePlayDisplay(message: String?) {
         val game = playSession
-        if (game == null) { toolReadout.text = message ?: "Press Start game"; return }
+        if (game == null) {
+            toolReadout.text = message ?: "Press Start to begin."
+            toolChordBoard.visibility = View.GONE
+            return
+        }
         val s = game.snapshot()
         if (s.finished) stopPlayClock()
-        val extra = message?.let { "\n$it" } ?: ""
-        toolReadout.text = "TARGET\n${s.target?.title ?: "—"}\n\nScore  ${s.score}     Streak  ${s.streak}\nAccuracy  ${s.accuracy}%     Best  ${s.bestStreak}$extra"
-        toolProgress.setTarget(s.target?.title ?: "—", s.progress)
-        if (s.finished) toolReadout.text = "RUN COMPLETE\nScore  ${s.score}\nAccuracy  ${s.accuracy}%\nBest streak  ${s.bestStreak}"
+        val target = s.target
+        val instruction = if (playNotesMode) "Play this note before it reaches FINISH" else "Form this chord, then strum all four strings"
+        val feedback = message?.let { "\n$it" } ?: ""
+        toolReadout.text = if (s.finished) {
+            "ROUND COMPLETE\nScore  ${s.score}   ·   Accuracy  ${s.accuracy}%\nBest streak  ${s.bestStreak}"
+        } else {
+            "${target?.title ?: "—"}\n$instruction\nScore  ${s.score}   ·   Streak  ${s.streak}   ·   Best  ${s.bestStreak}$feedback"
+        }
+        if (!playNotesMode && target?.chord != null) {
+            val chord = target.chord
+            toolChordBoard.setChord(chord.frets, chord.fingers, chord.baseFret, stringNames())
+            toolChordBoard.visibility = View.VISIBLE
+        } else toolChordBoard.visibility = View.GONE
+        toolProgress.setTarget(target?.title ?: "—", s.progress)
     }
 
     private fun choosePlayChords() {
