@@ -1,0 +1,134 @@
+package com.ukulele.chords
+
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/** Compact result shared by the tuner, chord recognizer and Play mode. */
+data class PitchFrame(
+    val midi: Int?,
+    val frequencyHz: Double,
+    val cents: Int,
+    val rms: Double,
+    val chordName: String?,
+    val chordConfidence: Double
+)
+
+/**
+ * Real-time ukulele pitch/chord estimator. The tuner uses a parabolic-interpolated
+ * autocorrelation peak; chord recognition uses harmonic-weighted FFT energy so it can
+ * distinguish fundamentals from the strong overtones common on small string instruments.
+ */
+class LivePitchAnalyzer(private val sampleRate: Int) {
+    private val size = 8192
+    private val fft = Fft(size)
+    private val re = DoubleArray(size)
+    private val im = DoubleArray(size)
+    private val hann = DoubleArray(size)
+    private val mag = DoubleArray(size / 2 + 1)
+    private val lagMin = (sampleRate / 540.0).toInt().coerceAtLeast(2)
+    private val lagMax = (sampleRate / 175.0).toInt().coerceAtMost(size / 2)
+
+    init {
+        for (i in 0 until size) hann[i] = 0.5 - 0.5 * kotlin.math.cos(2.0 * Math.PI * i / (size - 1))
+    }
+
+    fun analyze(input: FloatArray): PitchFrame {
+        require(input.size == size)
+        var mean = 0.0
+        for (v in input) mean += v
+        mean /= size
+        var energy = 0.0
+        for (i in 0 until size) {
+            val x = input[i] - mean
+            energy += x * x
+            re[i] = x * hann[i]
+            im[i] = 0.0
+        }
+        val rms = sqrt(energy / size)
+        if (rms < 0.0025) return PitchFrame(null, 0.0, 0, rms, null, 0.0)
+
+        // Autocorrelation via Wiener-Khinchin. Keep the low ukulele fundamentals in range.
+        fft.transform(re, im)
+        for (k in 0..size / 2) {
+            val p = re[k] * re[k] + im[k] * im[k]
+            re[k] = p
+            im[k] = 0.0
+        }
+        for (k in size / 2 + 1 until size) {
+            val mirror = size - k
+            re[k] = re[mirror]
+            im[k] = 0.0
+        }
+        fft.transform(re, im)
+        var bestLag = -1
+        var best = 0.0
+        for (lag in lagMin..lagMax) {
+            val v = re[lag]
+            if (v > best) { best = v; bestLag = lag }
+        }
+        var frequency = 0.0
+        if (bestLag > 0) {
+            val y0 = re[bestLag - 1]
+            val y1 = re[bestLag]
+            val y2 = re[bestLag + 1]
+            val denom = y0 - 2.0 * y1 + y2
+            val shift = if (abs(denom) > 1e-12) (0.5 * (y0 - y2) / denom).coerceIn(-0.5, 0.5) else 0.0
+            frequency = sampleRate / (bestLag + shift)
+        }
+
+        // Recompute a conventional magnitude spectrum for chord pitch-class scoring.
+        for (i in 0 until size) {
+            re[i] = (input[i] - mean) * hann[i]
+            im[i] = 0.0
+        }
+        fft.transform(re, im)
+        for (k in mag.indices) mag[k] = kotlin.math.hypot(re[k], im[k])
+
+        val midi = if (frequency in 70.0..1200.0) {
+            (69.0 + 12.0 * (kotlin.math.ln(frequency / 440.0) / kotlin.math.ln(2.0))).let { kotlin.math.round(it).toInt() }
+        } else null
+        val cents = if (midi != null) {
+            kotlin.math.round(1200.0 * (kotlin.math.ln(frequency / Notes.freq(midi)) / kotlin.math.ln(2.0))).toInt()
+        } else 0
+        val (chord, confidence) = identifyChord()
+        return PitchFrame(midi, frequency, cents, rms, chord, confidence)
+    }
+
+    private fun identifyChord(): Pair<String?, Double> {
+        val pcEnergy = DoubleArray(12)
+        val maxBin = min(mag.lastIndex, (sampleRate * 0.48 / (sampleRate.toDouble() / size)).toInt())
+        for (midi in 40..88) {
+            val f = Notes.freq(midi)
+            var score = 0.0
+            for (h in 1..4) {
+                val bin = (f * h * size / sampleRate).toInt()
+                if (bin !in 2 until maxBin) continue
+                var peak = 0.0
+                for (b in max(1, bin - 1)..min(maxBin, bin + 1)) peak = max(peak, mag[b])
+                score += peak / h.toDouble()
+            }
+            pcEnergy[midi % 12] += score
+        }
+        val total = pcEnergy.sum()
+        if (total <= 1e-9) return Pair(null, 0.0)
+        val topPcs = pcEnergy.indices.sortedByDescending { pcEnergy[it] }.take(5)
+        var bestName: String? = null
+        var bestScore = 0.0
+        for (root in 0 until 12) for (quality in Chords.QUALITIES) {
+            val required = quality.required.map { (root + it) % 12 }.toSet()
+            val optional = quality.optional.map { (root + it) % 12 }.toSet()
+            val requiredEnergy = required.sumOf { pcEnergy[it] }
+            val foreignEnergy = pcEnergy.indices.filter { it !in required && it !in optional }.sumOf { pcEnergy[it] }
+            val score = requiredEnergy / total - 0.55 * foreignEnergy / total
+            if (required.all { pcEnergy[it] >= total * 0.035 } && score > bestScore) {
+                bestScore = score
+                bestName = Chords.ROOTS[root] + quality.symbol
+            }
+        }
+        val topCoverage = topPcs.take(3).sumOf { pcEnergy[it] } / total
+        val confidence = (bestScore * topCoverage).coerceIn(0.0, 1.0)
+        return if (confidence >= 0.38) Pair(bestName, confidence) else Pair(null, confidence)
+    }
+}
