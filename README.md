@@ -45,7 +45,7 @@ An Android practice app for learning ukulele chords, chord changes, fingerpickin
 
 ### Play — chord runner
 
-- A timed practice game sends chord targets toward a finish line. Play the displayed chord before its time expires.
+- A timed practice game sends individual-note or chord targets toward a finish line. Pluck the displayed note or strum the target chord before its time expires.
 - Correct chords earn points; streaks, best streak, accuracy, and missed targets are tracked during the run.
 - Choose a subset of chords from the app's chord library, or practise the full library. Use a fixed selected order or a shuffled sequence.
 - Five difficulty levels change the starting time window and how quickly targets accelerate.
