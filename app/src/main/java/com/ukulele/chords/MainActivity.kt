@@ -1214,14 +1214,14 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         when (mode) {
             MODE_TUNER -> {
                 val midi = frame.midi
-                toolReadout.text = if (midi == null) "Play one string\\n\\nListening…" else {
+                toolReadout.text = if (midi == null) "Play one string\n\nListening…" else {
                     val cents = if (frame.cents > 0) "+${frame.cents}" else frame.cents.toString()
-                    "${Notes.withOctave(midi)}\\n${"%.1f".format(frame.frequencyHz)} Hz\\n${cents} cents"
+                    "${Notes.withOctave(midi)}\n${"%.1f".format(frame.frequencyHz)} Hz\n${cents} cents"
                 }
                 toolReadout.setTextColor(if (kotlin.math.abs(frame.cents) <= 5) Pal.GREEN else Pal.ACCENT)
             }
             MODE_RECOGNIZER -> {
-                toolReadout.text = frame.chordName?.let { "Detected chord\\n$it\\nConfidence ${(frame.chordConfidence * 100).toInt()}%" } ?: "Strum all four strings\\n\\nListening for a chord…"
+                toolReadout.text = frame.chordName?.let { "Detected chord\n$it\nConfidence ${(frame.chordConfidence * 100).toInt()}%" } ?: "Strum all four strings\n\nListening for a chord…"
             }
             MODE_PLAY -> {
                 val name = frame.chordName
@@ -1247,7 +1247,7 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
                 toolTitle.text = "Tuner"
                 toolSubtitle.text = "Play one string at a time · any supported tuning"
                 toolSubtitle.setOnClickListener(null)
-                toolReadout.text = "Play a string\\n\\nListening…"
+                toolReadout.text = "Play a string\n\nListening…"
                 toolActions.visibility = View.GONE
             }
             MODE_RECOGNIZER -> {
@@ -1308,10 +1308,10 @@ class MainActivity : Activity(), StrumListener.Callback, ProgressionView.Listene
         if (game == null) { toolReadout.text = message ?: "Press Start game"; return }
         val s = game.snapshot()
         if (s.finished) stopPlayClock()
-        val extra = message?.let { "\\n$it" } ?: ""
-        toolReadout.text = "TARGET\\n${s.target?.title ?: "—"}\\n\\nScore  ${s.score}     Streak  ${s.streak}\\nAccuracy  ${s.accuracy}%     Best  ${s.bestStreak}$extra"
+        val extra = message?.let { "\n$it" } ?: ""
+        toolReadout.text = "TARGET\n${s.target?.title ?: "—"}\n\nScore  ${s.score}     Streak  ${s.streak}\nAccuracy  ${s.accuracy}%     Best  ${s.bestStreak}$extra"
         toolProgress.progress = (s.progress * 100).toInt()
-        if (s.finished) toolReadout.text = "RUN COMPLETE\\nScore  ${s.score}\\nAccuracy  ${s.accuracy}%\\nBest streak  ${s.bestStreak}"
+        if (s.finished) toolReadout.text = "RUN COMPLETE\nScore  ${s.score}\nAccuracy  ${s.accuracy}%\nBest streak  ${s.bestStreak}"
     }
 
     private fun choosePlayChords() {
